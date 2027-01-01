@@ -5,46 +5,46 @@ pub fn local_app_data() -> io::Result<PathBuf> {
     folder("LocalAppData")
 }
 
+pub fn startup() -> io::Result<PathBuf> {
+    folder("Startup")
+}
+
 pub fn folder(name: &str) -> io::Result<PathBuf> {
+    // Temp from the environment is a discovery hint only.
     if name == "Temp" {
         return Ok(env::temp_dir());
     }
     #[cfg(windows)]
-    if let Ok(path) = shell_folder(name) {
-        return Ok(path);
+    {
+        shell_folder(name)
     }
-    let (var, suffix) = match name {
-        "Profile" => ("USERPROFILE", r""),
-        "Recent" => ("APPDATA", r"Microsoft\Windows\Recent"),
-        "LocalAppData" => ("LOCALAPPDATA", ""),
-        "RoamingAppData" => ("APPDATA", ""),
-        "ProgramData" => ("ProgramData", ""),
-        "Windows" => ("SystemRoot", ""),
-        "ProgramFiles" => ("ProgramFiles", ""),
-        "ProgramFilesX86" => ("ProgramFiles(x86)", ""),
-        "Desktop" | "Downloads" => ("USERPROFILE", name),
-        "StartMenu" => ("APPDATA", r"Microsoft\Windows\Start Menu"),
-        "Programs" => ("APPDATA", r"Microsoft\Windows\Start Menu\Programs"),
-        "CommonPrograms" => ("ProgramData", r"Microsoft\Windows\Start Menu\Programs"),
-        "Startup" => ("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Startup"),
-        "CommonStartup" => (
-            "ProgramData",
-            r"Microsoft\Windows\Start Menu\Programs\Startup",
-        ),
-        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    #[cfg(not(windows))]
+    {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Inject a synthetic profile without modifying process-wide environment variables.
+pub fn for_profile(profile: &std::path::Path, name: &str) -> io::Result<PathBuf> {
+    if !profile.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let suffix = match name {
+        "Profile" => return Ok(profile.into()),
+        "LocalAppData" => r"AppData\Local",
+        "RoamingAppData" => r"AppData\Roaming",
+        "Temp" => r"AppData\Local\Temp",
+        "Recent" => r"AppData\Roaming\Microsoft\Windows\Recent",
+        "Startup" => r"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup",
+        "Desktop" | "Downloads" => name,
+        _ => return Err(io::ErrorKind::NotFound.into()),
     };
-    let mut path = env::var_os(var)
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .ok_or(io::ErrorKind::NotFound)?;
-    if !suffix.is_empty() {
-        path.push(suffix);
-    }
-    Ok(path)
+    Ok(profile.join(suffix))
 }
 
 pub(crate) fn roots() -> Vec<(String, String)> {
     [
+        "Profile",
         "LocalAppData",
         "RoamingAppData",
         "ProgramData",
@@ -109,4 +109,20 @@ pub(crate) fn shell_folder(name: &str) -> io::Result<PathBuf> {
     // SAFETY: The shell supplies a terminated UTF-16 string valid until Buffer drops.
     let path = unsafe { buf.0.to_string() }.map_err(io::Error::other)?;
     Ok(path.into())
+}
+
+#[cfg(test)]
+#[test]
+fn custom_profile() {
+    let root = std::env::temp_dir().join("profile");
+    assert_eq!(
+        for_profile(&root, "LocalAppData").unwrap(),
+        root.join(r"AppData\Local")
+    );
+    assert!(
+        for_profile(&root, "Startup")
+            .unwrap()
+            .ends_with(r"Programs\Startup")
+    );
+    assert!(for_profile(&root, "CommonStartup").is_err());
 }

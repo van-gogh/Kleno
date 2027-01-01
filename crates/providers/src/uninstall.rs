@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use crate::clean::{
+    ScanFs,
+    protection::{Protection, default_policy, unavailable},
+    wsl::is_wsl,
+};
 use kleno_domain::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-mod evidence;
+pub mod evidence;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +30,8 @@ fn below(path: &str, base: &str) -> bool {
 }
 
 struct Entry {
+    sources: Vec<String>,
+    user_msi: bool,
     app: InstalledApp,
     code: String,
     status: String,
@@ -64,6 +71,13 @@ fn read_apps(reg: &dyn VirtualRegistry) -> Vec<Entry> {
                 wsl: WslClassification::None,
             };
             Some(Entry {
+                sources: vec![app.id.0.clone()],
+                user_msi: app.id.0.starts_with("HKCU\\")
+                    && row.get("Scope").is_some_and(|v| v == "user")
+                    && row.get("Sid").is_some_and(|v| v.starts_with("S-1-5-21-"))
+                    && ["Complete", "UserMsi"]
+                        .iter()
+                        .all(|k| row.get(*k).is_some_and(|v| v == "true")),
                 app,
                 code: row.remove("ProductCode").unwrap_or_default(),
                 status: row.remove("Status").unwrap_or_default(),
@@ -75,6 +89,8 @@ fn read_apps(reg: &dyn VirtualRegistry) -> Vec<Entry> {
 
 fn clue(name: String, path: String, admin: bool) -> Entry {
     Entry {
+        sources: vec![],
+        user_msi: false,
         app: InstalledApp {
             id: CandidateId(norm(&path)),
             name,
@@ -93,99 +109,31 @@ fn clue(name: String, path: String, admin: bool) -> Entry {
     }
 }
 
-fn add_clues(
-    entries: &mut Vec<Entry>,
-    roots: &Folders,
-    fs: &dyn VirtualFs,
-    reg: &dyn VirtualRegistry,
-) {
-    let mut locations: HashSet<_> = entries
-        .iter()
-        .filter_map(|e| e.app.install_location.as_deref().map(norm))
-        .collect();
-    for key in [
-        "ProgramFiles",
-        "ProgramFilesX86",
-        "Programs",
-        "CommonPrograms",
-    ] {
-        let Some(root) = roots.get(key) else { continue };
-        let menu = key.ends_with("Programs");
-        for path in fs.list(root).unwrap_or_default() {
-            let lower = norm(&path);
-            if menu && lower.ends_with(".lnk") {
-                let Some((state, target)) = reg
-                    .values(&format!("@link:{path}"))
-                    .unwrap_or_default()
-                    .pop()
-                else {
-                    continue;
-                };
-                let normalized = norm(&target);
-                if state == "missing"
-                    || (state == "present"
-                        && norm(&target).ends_with(".exe")
-                        && !locations.iter().any(|dir| below(&normalized, dir)))
-                {
-                    let name = path
-                        .rsplit('\\')
-                        .next()
-                        .unwrap_or("")
-                        .rsplit_once('.')
-                        .map_or("", |p| p.0);
-                    let mut hint = clue(name.into(), path, key == "CommonPrograms");
-                    hint.status = state;
-                    hint.exe = target;
-                    entries.push(hint);
-                }
-            } else if !menu && lower.ends_with(".exe") {
-                let Some((dir, _)) = path.rsplit_once('\\') else {
-                    continue;
-                };
-                let folder = norm(dir);
-                if folder == norm(root)
-                    || folder.split('\\').any(|s| {
-                        matches!(
-                            s,
-                            "windowsapps" | "common files" | "microsoft" | "windows defender"
-                        )
-                    })
-                {
-                    continue;
-                }
-                if !locations.iter().any(|d| below(&folder, d)) && locations.insert(folder) {
-                    entries.push(clue(
-                        dir.rsplit('\\').next().unwrap_or(dir).into(),
-                        dir.into(),
-                        true,
-                    ));
-                }
-            }
-        }
-    }
-}
-
-fn protect(e: &mut Entry, distros: &[String], roots: &Folders) {
+mod clues;
+fn protect(e: &mut Entry, guard: &Protection<'_>, roots: &Folders) {
     let app = &mut e.app;
     let dir = norm(app.install_location.as_deref().unwrap_or(""));
     let name = norm(&app.name);
     let exe = norm(&e.exe);
-    let wsl = |s: &str| {
-        s.contains("windows subsystem for linux")
-            || s.contains("windowssubsystemforlinux")
-            || s.contains("适用于 linux 的 windows 子系统")
-            || s.split([' ', '\\', '.', '-']).any(|word| word == "wsl")
-    };
     let id = norm(&app.id.0);
+    let fields = [&dir, &name, &exe, &id];
+    app.requires_admin |= ["ProgramFiles", "ProgramFilesX86", "ProgramData", "Windows"]
+        .iter()
+        .filter_map(|k| roots.get(*k))
+        .any(|r| below(&dir, &norm(r)) || below(&exe, &norm(r)));
     let reason = if [&dir, &name, &exe, &id]
         .iter()
         .any(|s| s.contains(".vhdx") || s.split('\\').any(|x| x == "lxss"))
-        || distros.iter().any(|d| below(&dir, d) || below(&exe, d))
+        || guard
+            .wsl
+            .distros
+            .iter()
+            .any(|(_, d)| below(&dir, &norm(d)) || below(&exe, &norm(d)))
         || app.wsl == WslClassification::DistroData
     {
         app.wsl = WslClassification::DistroData;
         "WSL 发行版登记或虚拟磁盘，禁止清理"
-    } else if wsl(&id) || wsl(&name) || wsl(&dir) || wsl(&exe) {
+    } else if fields.iter().any(|s| is_wsl(s) || guard.wsl.associated(s)) {
         app.wsl = if dir.ends_with(".lnk") && e.status == "missing" {
             WslClassification::OrphanedShortcut
         } else {
@@ -204,6 +152,28 @@ fn protect(e: &mut Entry, distros: &[String], roots: &Folders) {
         "驱动或系统组件，禁止清理"
     } else if app.source == AppInstallSource::StoreMsix {
         "Store 应用由系统管理"
+    } else if fields.iter().any(|v| {
+        crate::startup::check::security(v)
+            || ["kleno", "orca", "codex", "bidsys"]
+                .iter()
+                .any(|s| v.contains(s))
+    }) {
+        "安全产品或内置保护应用"
+    } else if guard.policy.protection.apps.iter().any(|a| {
+        a.identity.eq_ignore_ascii_case(&id)
+            || (!e.code.is_empty() && a.identity.eq_ignore_ascii_case(&e.code))
+    }) {
+        "用户保护名单中的应用身份"
+    } else if guard.wsl.incomplete {
+        "WSL 登记读取不完整"
+    } else if app.requires_admin {
+        "需管理员，请在 Windows 已安装的应用处理"
+    } else if let Some(r) = [&dir, &exe]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .find_map(|s| guard.reason(s))
+    {
+        r
     } else if e.status == "unknown" {
         "卸载指令无法安全验证"
     } else {
@@ -244,6 +214,8 @@ fn dedup(entries: Vec<Entry>) -> Vec<Entry> {
             if rank(&old) > rank(&entry) {
                 std::mem::swap(&mut old, &mut entry);
             }
+            entry.sources.extend(old.sources);
+            entry.user_msi = false;
             entry.app.requires_admin |= old.app.requires_admin;
             entry.app.size.logical_bytes =
                 entry.app.size.logical_bytes.max(old.app.size.logical_bytes);
@@ -265,38 +237,62 @@ pub fn scan(
     fs: &dyn VirtualFs,
     registry: &dyn VirtualRegistry,
 ) -> UninstallScanSnapshot {
+    scan_catalog(
+        generation,
+        &ScanFs {
+            fs,
+            registry,
+            proof: &unavailable,
+        },
+        &default_policy(),
+    )
+    .snapshot
+}
+
+pub struct UninstallReport {
+    pub snapshot: UninstallScanSnapshot,
+    /// All pre-dedup keys. Select AppProof by exact key, never by product title.
+    pub sources: HashMap<CandidateId, Vec<String>>,
+    pub residuals: HashMap<CandidateId, FileProof>,
+}
+
+pub fn scan_catalog(
+    generation: ScanGeneration,
+    input: &ScanFs<'_>,
+    policy: &PolicySnapshot,
+) -> UninstallReport {
+    let registry = input.registry;
     let roots: Folders = registry
         .values("@folders")
         .unwrap_or_default()
         .into_iter()
         .collect();
+    let guard = Protection::new(input, policy);
     let mut entries = read_apps(registry);
-    let lxss = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss";
-    let mut distros = vec![];
-    for (id, _) in registry.values(&format!(r"{lxss}\*")).unwrap_or_default() {
-        let mut values: Folders = registry
-            .values(&format!(r"{lxss}\{id}"))
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        let path = values
-            .remove("BasePath")
-            .unwrap_or_else(|| format!(r"{lxss}\{id}"));
-        distros.push(norm(path.trim_start_matches(r"\\?\")));
-        let mut distro = clue(values.remove("DistributionName").unwrap_or(id), path, false);
+    for (name, path) in &guard.wsl.distros {
+        let mut distro = clue(name.clone(), path.clone(), false);
         distro.app.wsl = WslClassification::DistroData;
         entries.push(distro);
     }
-    add_clues(&mut entries, &roots, fs, registry);
+    clues::add_clues(&mut entries, &roots, input.fs, registry);
     for entry in &mut entries {
-        protect(entry, &distros, &roots);
+        protect(entry, &guard, &roots)
     }
     let mut entries = dedup(entries);
-    let leftovers = evidence::evaluate(&mut entries, &roots, fs, registry, generation);
+    let (leftovers, residuals) =
+        evidence::evaluate(&mut entries, &roots, input, &guard, generation);
     entries.sort_by_key(|e| std::cmp::Reverse(e.app.size.logical_bytes));
-    UninstallScanSnapshot {
-        generation,
-        apps: entries.into_iter().map(|e| e.app).collect(),
-        leftovers,
+    let sources = entries
+        .iter_mut()
+        .map(|e| (e.app.id.clone(), std::mem::take(&mut e.sources)))
+        .collect();
+    UninstallReport {
+        sources,
+        residuals,
+        snapshot: UninstallScanSnapshot {
+            generation,
+            apps: entries.into_iter().map(|e| e.app).collect(),
+            leftovers,
+        },
     }
 }

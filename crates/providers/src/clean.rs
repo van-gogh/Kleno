@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use kleno_domain::*;
-use std::{
-    collections::HashSet,
-    env,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::collections::{HashMap, HashSet};
 
-mod rules;
+pub(crate) mod rules;
 #[cfg(test)]
 mod tests;
 
@@ -35,127 +31,38 @@ pub struct CandidateEvidence {
     pub active: bool,
 }
 
-fn known_roots(
-    folder: impl Fn(&str) -> std::io::Result<std::path::PathBuf>,
-) -> Vec<(Scope, String)> {
-    use Scope::*;
-    let mut roots = vec![];
-    for (name, children) in [
-        ("Temp", &[(Temp, "")][..]),
-        ("Windows", &[(SystemTemp, "Temp")]),
-        ("Profile", &[(Bun, r".bun\install\cache")]),
-        ("Downloads", &[(Downloads, "")]),
-        ("Recent", &[(Recent, "")]),
-        (
-            "LocalAppData",
-            &[
-                (Temp, "Temp"),
-                (Local, r"Google\Chrome\User Data"),
-                (Local, r"Microsoft\Edge\User Data"),
-                (Local, r"Mozilla\Firefox\Profiles"),
-                (Local, r"Netease\CloudMusic"),
-                (Local, "DingTalk"),
-                (Local, "Orca"),
-                (Local, "Notion"),
-                (Pip, r"pip\Cache"),
-                (Uv, r"uv\cache"),
-                (Npm, r"npm-cache\_cacache"),
-                (Home, "ms-playwright"),
-            ],
-        ),
-        (
-            "RoamingAppData",
-            &[
-                (Roaming, "Code"),
-                (Roaming, "Notion"),
-                (Roaming, "Orca"),
-                (Roaming, "DingTalk"),
-                (Roaming, r"Netease\CloudMusic"),
-            ],
-        ),
-    ] {
-        let Ok(base) = folder(name) else { continue };
-        for &(scope, child) in children {
-            if let Ok(path) = base.join(child).into_os_string().into_string() {
-                roots.push((scope, path));
-            }
-        }
-    }
-    roots
-}
+mod policy;
+pub mod protection;
+pub mod wsl;
+#[cfg(test)]
+use policy::known_roots;
+pub use policy::{CleanReport, scan, scan_catalog, scan_with_policy, temp_cutoff};
+pub use protection::ScanFs;
 
-pub fn scan(
-    generation: ScanGeneration,
-    fs: &dyn VirtualFs,
-    folder: impl Fn(&str) -> std::io::Result<std::path::PathBuf>,
-) -> CleanScanSnapshot {
-    use Scope::*;
-    let mut roots = known_roots(folder);
-    for (var, suffix, scope) in [
-        ("TEMP", "", Temp),
-        ("TMP", "", Temp),
-        ("PIP_CACHE_DIR", "", Pip),
-        ("UV_CACHE_DIR", "", Uv),
-        ("npm_config_cache", r"\_cacache", Npm),
-        ("BUN_INSTALL_CACHE_DIR", "", Bun),
-        ("PLAYWRIGHT_BROWSERS_PATH", "", Home),
-    ] {
-        if let Ok(base) = env::var(var) {
-            roots.push((scope, format!("{}{suffix}", base.trim_end_matches('\\'))));
-        }
-    }
-    if let Some(paths) = env::var_os("KLENO_PROJECT_ROOTS") {
-        roots.extend(
-            env::split_paths(&paths).filter_map(|p| Some((Project, p.to_str()?.to_owned()))),
-        );
-    }
-    // With no explicit policy, only report temporary fragments older than a week.
-    let cutoff = match env::var("KLENO_EXPIRED_BEFORE_MS") {
-        Err(env::VarError::NotPresent) => SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .ok()
-            .and_then(|d| d.checked_sub(std::time::Duration::from_secs(7 * 86400)))
-            .and_then(|d| d.as_millis().try_into().ok()),
-        value => value.ok().and_then(|s| s.parse().ok()).filter(|&v| {
-            UNIX_EPOCH
-                .checked_add(std::time::Duration::from_millis(v))
-                .is_some_and(|t| t < SystemTime::now())
-        }),
-    };
-    scan_with(generation, fs, &roots, cutoff, |path| {
-        let modified_ms = cutoff
-            .filter(|_| {
-                path.rsplit_once('.').is_some_and(|(_, ext)| {
-                    matches!(
-                        ext.to_ascii_lowercase().as_str(),
-                        "tmp" | "temp" | "msi" | "exe"
-                    )
-                })
-            })
-            .and_then(|_| {
-                std::fs::symlink_metadata(path)
-                    .ok()?
-                    .modified()
-                    .ok()?
-                    .duration_since(UNIX_EPOCH)
-                    .ok()?
-                    .as_millis()
-                    .try_into()
-                    .ok()
-            });
-        CandidateEvidence {
-            modified_ms,
-            ..Default::default()
-        }
-    })
-}
-
-pub fn scan_with(
+#[cfg(test)]
+fn scan_with(
     generation: ScanGeneration,
     fs: &dyn VirtualFs,
     roots: &[(Scope, String)],
     cutoff_ms: Option<u64>,
     evidence: impl Fn(&str) -> CandidateEvidence,
+) -> CleanScanSnapshot {
+    collect(generation, fs, roots, cutoff_ms, |path, _, _, _| {
+        (evidence(path), None)
+    })
+}
+
+fn collect(
+    generation: ScanGeneration,
+    fs: &dyn VirtualFs,
+    roots: &[(Scope, String)],
+    cutoff_ms: Option<u64>,
+    mut evidence: impl FnMut(
+        &str,
+        &str,
+        &SizeMetrics,
+        &CandidateId,
+    ) -> (CandidateEvidence, Option<&'static str>),
 ) -> CleanScanSnapshot {
     let mut out = CleanScanSnapshot {
         generation,
@@ -214,19 +121,27 @@ pub fn scan_with(
             let Ok(size) = fs.metrics(&path) else {
                 continue;
             };
-            let facts = evidence(&path);
+            let id = CandidateId(format!("clean:{}:{}", generation.0, out.candidates.len()));
+            let (facts, denied) = evidence(&path, root, &size, &id);
             let project = key
                 .match_indices('\\')
                 .any(|(i, _)| blocked.contains(&key[..i]));
             let expired = matches!((facts.modified_ms,cutoff_ms),(Some(m),Some(c)) if m<c);
-            let reason = if facts.active
+            let admin = *scope == Scope::SystemTemp
+                || roots
+                    .iter()
+                    .any(|(s, r)| *s == Scope::SystemTemp && protection::below(&key, r));
+            let reason = if admin {
+                Some("系统临时目录需管理员权限，仅供查看")
+            } else if denied.is_some() {
+                denied
+            } else if facts.active
+                || wsl::is_wsl(&key)
                 || rules::sensitive(&key)
-                || (project && *scope != Scope::Project)
+                || project
                 || key
                     .match_indices('\\')
                     .any(|(i, _)| sentinels.contains(&key[..i]))
-                || (key.split('\\').any(|part| part == "orca")
-                    && !matches!(scope, Scope::Local | Scope::Roaming))
             {
                 Some("活动项目、哨兵或敏感数据")
             } else if size.hard_link_count != 1
@@ -237,22 +152,13 @@ pub fn scan_with(
             } else {
                 rule.reason(&facts, expired)
             };
-            let mut item = CandidateItem::new(
-                CandidateId(format!("clean:{}:{}", generation.0, out.candidates.len())),
-                ModuleKind::Clean,
-                rule.title.into(),
-            );
+            let mut item = CandidateItem::new(id, ModuleKind::Clean, rule.title.into());
             item.display_path = path;
-            item.requires_admin = *scope == Scope::SystemTemp
-                || roots.iter().any(|(s, r)| {
-                    *s == Scope::SystemTemp
-                        && key
-                            .starts_with(&format!("{}\\", r.trim_end_matches('\\').to_lowercase()))
-                });
+            item.requires_admin = admin;
             item.size = size;
             item.risk = rule.risk;
             item.rule_version = format!("clean/v1/{}", rule.id);
-            item.evidence = vec![format!("规则根目录 {root}"), rule.detail];
+            item.evidence = vec![format!("识别依据：规则根目录 {root}"), rule.detail];
             if let Some(m) = facts.modified_ms {
                 item.evidence.push(format!(
                     "修改时间 {m} ms，过期界限 {}",
@@ -260,15 +166,20 @@ pub fn scan_with(
                 ));
             }
             if let Some(reason) = reason {
+                item.evidence.push(format!("限制原因：{reason}"));
+                item.evidence
+                    .push("可做的事：仅查看识别依据，不能隔离".into());
                 item.protected_reason = Some(reason.into());
                 item.size.reclaimable_bytes = 0;
                 if !reason.starts_with("未验证") {
                     item.risk = RiskLevel::Protected;
                 }
             } else {
+                item.evidence
+                    .push("可做的事：复核后同卷隔离，隔离不立即释放空间".into());
                 item.reversibility = Reversibility::Quarantine;
             }
-            if matches!(scope, Scope::Temp | Scope::SystemTemp) && !item.can_plan() {
+            if matches!(scope, Scope::Temp | Scope::SystemTemp) && !expired && denied.is_none() {
                 continue;
             }
             seen.insert(key);
