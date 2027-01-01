@@ -29,9 +29,9 @@ export function Limits({item,selection}:{item:Review,selection:Selection}) {
       uninstall && high ? "前往 Windows 设置 → 应用 → 已安装的应用" : "查看依据或复制路径"}</div>
   </div>
 }
-export function Risk({ risk, count }: { risk: RiskLevel, count?: number }) {
+export function Risk({ risk, count, label }: { risk: RiskLevel, count?: number, label?:string }) {
   const Icon={low:ShieldCheck,medium:ShieldAlert,high:TriangleAlert,protected:LockKeyhole}[risk]
-  return <span className={"risk "+risk}><Icon/>{risks[risk]}{count != null && " "+count}</span>
+  return <span className={"risk "+risk}><Icon/>{label??risks[risk]}{count != null && " "+count}</span>
 }
 export const Admin = () => <span className="inline"><Shield />系统级，仅查看</span>
 export function WriteNotice() {
@@ -46,8 +46,8 @@ export function Capacity({value}:{value?:number}) {
 }
 export function Impact({totals}:{totals?:{reclaimableBytes:number,immediateReleaseBytes:number}}) {
   return <div className="impact">
-    <span>永久清除后预计可回收 {totals?bytes(totals.reclaimableBytes):"不适用"}</span>
-    <span>仅同卷隔离约释放 {totals?bytes(totals.immediateReleaseBytes):"不适用"}</span>
+    <span>永久清除预计可回收 {totals?bytes(totals.reclaimableBytes):"不适用"}</span>
+    <span>同卷隔离约释放 {totals?bytes(totals.immediateReleaseBytes):"不适用"}</span>
   </div>
 }
 export function CopyButton({value,label="复制路径",showLabel=false}:{value:string,label?:string,showLabel?:boolean}) {
@@ -188,6 +188,6 @@ export function Feedback({ scan, retry=false }: { scan:Scan, retry?:boolean }) {
 export function RefreshNote({ scan }: { scan:Scan }) {
   return scan.warning && scan.count ? <span role="status" className="inline medium">
     重新扫描将移除 {scan.count} 项勾选
-    <button className="soft" onClick={scan.proceed}>继续</button><button onClick={scan.dismiss}>返回</button></span> :
+    <button className="soft" onClick={scan.proceed}>继续</button><button onClick={()=>scan.dismiss(true)}>返回</button></span> :
     scan.removed ? <span role="status">已移除 {scan.removed} 项勾选</span> : null
 }

@@ -4,7 +4,7 @@ import { ipc } from "../lib/ipc"
 import type { AppErrorDto, ExecutionReport, PlanReview } from "../types/kleno"
 import { Impact, Risk } from "./Controls"
 import { bytes } from "./review"
-import { actions, can, errorHint, outcomes, reconcile } from "./policy"
+import { actions, can, errorHint, outcomes, receiptHeading, reconcile } from "./policy"
 import { Panel } from "./Panel"
 import { useSession, type Intent, type Receipt } from "./Session"
 
@@ -39,7 +39,8 @@ function ReceiptView({plan,report}:Receipt) {
       {[false,true].map(success=>{
         const rows=items.filter(i=>(i.outcome==="succeeded")===success)
         return !!rows.length && <details key={String(success)} open={!success}>
-          <summary>{success?"成功项目":"例外 · 请重新扫描或查看审计"} {rows.length}</summary>
+          <summary>{receiptHeading(success,rows.length)}</summary>
+            {!success && <small>请重新扫描或查看审计</small>}
           {rows.map((r,i)=><div key={i} className="entry"><b>{labels.get(r.id)||"未匹配对象"}</b>
             <p>{outcomes[r.outcome]}　{r.message}</p></div>)}
         </details>

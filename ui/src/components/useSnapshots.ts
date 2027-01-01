@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ipc, preview } from "../lib/ipc"
 import { catalog } from "./review"
-import { needsPreview, requestGate, retain } from "./request"
+import { needsPreview, requestGate, retain, refreshFocus } from "./request"
 
 const example = () => import("./examples")
 const reads = {
@@ -28,9 +28,9 @@ type Slot<K extends Source> = {
 }
 type State = { [K in Source]: Slot<K> }
 export type Scan<K extends Source = Source> = Slot<K> & {
-  run: () => void
+  run: (event?:React.MouseEvent<HTMLButtonElement>) => void
   proceed:()=>void
-  dismiss:()=>void
+  dismiss:(restore?:boolean)=>void
   stop: () => void
   stale: boolean
   count: number
@@ -38,6 +38,8 @@ export type Scan<K extends Source = Source> = Slot<K> & {
 const event = (text: string) => ({ time: new Date().toLocaleTimeString(), text })
 
 export function useSnapshots() {
+  const focus=useRef(refreshFocus())
+  useLayoutEffect(()=>{ focus.current.commit() })
   const gates = useRef({ clean: requestGate(), startup: requestGate(), uninstall: requestGate(), disk: requestGate() })
   const [state, setState] = useState<State>({ clean:{events:[]}, uninstall:{events:[]},
     startup:{events:[]}, disk:{events:[]} })
@@ -65,9 +67,17 @@ export function useSnapshots() {
     function update(change: (s: Slot<K>) => Partial<Slot<K>>) {
       setState(prev => ({ ...prev, [key]: { ...prev[key], ...change(prev[key]) } }))
     }
-    const dismiss = () => update(()=>({warning:undefined}))
-    async function startRead(confirmed?:number) {
-      if (needsPreview(count,confirmed)) { update(()=>({warning:count})); return }
+    function dismiss(restore=false) {
+      focus.current.dismiss(key,restore)
+      update(()=>({warning:undefined}))
+    }
+    async function startRead(confirmed?:number,trigger?:HTMLButtonElement) {
+      if (needsPreview(count,confirmed)) {
+        if(trigger) focus.current.record(key,trigger)
+        update(()=>({warning:count}))
+        return
+      }
+      focus.current.dismiss(key,false)
       const version = gate.begin()
       if (!version) return
       const start = performance.now()
@@ -93,7 +103,7 @@ export function useSnapshots() {
       const stopped = event("已停止等待，结果将忽略")
       update(s => ({ status:"stopped", events:[...s.events, stopped] }))
     }
-    return { ...slot, count, run:()=>void startRead(), proceed:()=>void startRead(slot.warning),dismiss, stop, stale:!!slot.data && slot.status !== "done" }
+    return { ...slot, count, run:e=>void startRead(undefined,e?.currentTarget), proceed:()=>void startRead(slot.warning),dismiss, stop, stale:!!slot.data && slot.status !== "done" }
   }
   function invalidate(sources:string[]) {
     const keys=(Object.keys(state) as Source[]).filter(k=>sources.includes(k) || sources.includes("all"))

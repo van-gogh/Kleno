@@ -78,9 +78,9 @@ button.secondary:enabled:active { background:#ffffff2b }
 .choice summary { color:var(--muted); font-size:13px; max-width:160px }
 .choice summary::-webkit-details-marker { display:none }
 .choice>div,.menu {
-  z-index:10; position:absolute; right:0; top:calc(100% + 8px); background:var(--surface,#222632f5);
+  z-index:10; position:absolute; right:0; top:calc(100% + 8px); background:var(--surface,#222632);
   padding:6px; border-radius:16px; border:1px solid var(--line); box-shadow:var(--glint);
-  min-width:158px; max-width:300px; max-height:45vh; overflow:auto; animation:enter .12s var(--ease);
+  min-width:158px; max-width:300px; max-height:45vh; overflow:auto;
 }
 .choice button,.menu button { width:100%; justify-content:flex-start; min-height:36px; white-space:normal; overflow-wrap:anywhere; text-align:left }
 .choice button svg { margin-left:auto }
@@ -97,10 +97,10 @@ button.secondary:enabled:active { background:#ffffff2b }
   button:enabled:active { transform:none }
 }
 
-.shell[data-theme=optimize] { --surface:#292a2df5 }
-.shell[data-theme=software] { --surface:#302528f5 }
-.shell[data-theme=disk] { --surface:#332920f5 }
-.shell[data-theme=monitor] { --surface:#2c2920f5 }
+.shell[data-theme=optimize] { --surface:#292a2d }
+.shell[data-theme=software] { --surface:#302528 }
+.shell[data-theme=disk] { --surface:#332920 }
+.shell[data-theme=monitor] { --surface:#2c2920 }
 .metric,.group-head,.settings-card,dialog:not(.drawer),.node-menu { box-shadow:var(--glint) }
 .reduce *,.reduce *::before,.reduce *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
 .reduce button:enabled:active { transform:none }

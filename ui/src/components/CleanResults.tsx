@@ -69,8 +69,10 @@ export function CleanResults({ scan,selection,model,full,close,confirm }: {
   }}>
     <div className="results-head row">
       <h1 tabIndex={-1} ref={title}>扫描结果</h1>
-      <span>{rows.length} 项　实占 {bytes(model.allocated)}　逻辑 {bytes(model.logical)}</span>
-      <Impact totals={count?{reclaimableBytes:model.estimate,immediateReleaseBytes:0}:undefined}/>
+      <div className="results-summary">
+        <span>{rows.length} 项 · 实占 {bytes(model.allocated)} · 逻辑 {bytes(model.logical)}</span>
+        <Impact totals={count?{reclaimableBytes:model.estimate,immediateReleaseBytes:0}:undefined}/>
+      </div>
       <div className="push"><ModeBadge/></div>
       <button disabled={scan.pending} onClick={scan.run}><RefreshCw/>重新扫描</button>
       <button className="back" aria-label="返回扫描汇总" onClick={close}><X/></button>

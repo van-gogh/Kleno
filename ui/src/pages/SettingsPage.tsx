@@ -16,7 +16,7 @@ function Choice<T extends string>({label,options,value,change,disabled}:{
   disabled:boolean,label:string,options:Record<T,string>,value:T,change:(v:T)=>void
 }){
   const keys=Object.keys(options) as T[]
-  return <div className="setting"><span>{label}</span>
+  return <div className="setting choice-row"><span>{label}</span>
     <CustomSelect disabled={disabled} label={label} value={options[value]} options={keys.map(k=>options[k])}
       onChange={s=>change(keys.find(k=>options[k]===s)!)}/></div>
 }
@@ -79,7 +79,7 @@ export function SettingsPage({apps,apply,onClose,elapsed,sample}:{
     const v=patch[field]??(field==="tempAgeDays"?s!.scan.tempAgeDays:s![field])
     return <label className="setting"><span>{label}</span><span className="row">
       <input type="number" disabled={!writable||busy} required min={min} max={max} value={Number.isNaN(v)?"":v}
-        title={min+" – "+max} onChange={e=>update({[field]:e.target.valueAsNumber})}/>{unit}</span></label>
+        title={min+" – "+max} onChange={e=>update({[field]:e.target.valueAsNumber})}/><span className="unit">{unit}</span></span></label>
   }
   function records(kind:"Paths"|"Apps"|"VaultRoots"){
     const removing=patch[`remove${kind}`]??[]
@@ -155,6 +155,7 @@ export function SettingsPage({apps,apply,onClose,elapsed,sample}:{
             <div {...editable}>
               <div className="settings-card"><div className="setting">分卷仓路径
                 <button disabled={!writable||busy} className="soft" onClick={()=>pick("addVaultRoots")}>选择新仓位</button></div>
+                {!s.vaults.length && !picked.addVaultRoots.length && <p>按源盘自动分卷（默认）</p>}
                 <small>默认使用 %LOCALAPPDATA%\Kleno\Quarantine。自定义仓位需选择同卷、仅本人可访问的 NTFS 文件夹。</small>
                 {records("VaultRoots")}</div>
               <div className="settings-card">

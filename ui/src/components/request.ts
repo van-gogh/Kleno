@@ -25,3 +25,22 @@ export function retain(ids: Set<string>, available: ReadonlyMap<string, unknown>
 export function needsPreview(count:number,confirmed:number|undefined) {
   return count>0 && confirmed!==count
 }
+
+// Only an explicit return from a warning should move focus. Navigation owns its own focus.
+export function refreshFocus() {
+  const triggers=new Map<string,HTMLButtonElement>()
+  let pending:HTMLButtonElement|undefined
+  return {
+    record(source:string,button:HTMLButtonElement) { triggers.set(source,button) },
+    dismiss(source:string,restore:boolean) {
+      pending=restore?triggers.get(source):undefined
+      triggers.delete(source)
+    },
+    commit() {
+      const button=pending
+      pending=undefined
+      if(button?.isConnected && !button.disabled && button.offsetWidth && !button.closest("[inert]"))
+        button.focus({preventScroll:true})
+    },
+  }
+}

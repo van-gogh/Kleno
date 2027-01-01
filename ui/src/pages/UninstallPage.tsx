@@ -42,7 +42,7 @@ export function UninstallPage({ data,selection,filters,reset }: {
           <button className="name" onClick={detail} data-detail aria-expanded={open}>
             <b>{a.name}</b><small>{[a.publisher,a.version].filter(Boolean).join(" · ") || "发布商未提供"}</small></button>
           <span>{sources[a.source]}</span><span className="size">{a.size.logicalBytes?<Capacity value={a.size.logicalBytes}/>:"未提供估算"}</span>
-          <span className="restriction">{selection.high.has(item.id)?<Risk risk="high"/>:selection.blocked.get(item.id)||item.reason}</span>
+          <span className="restriction">{selection.high.has(item.id)?<Risk risk="high" label="高风险卸载"/>:selection.blocked.get(item.id)||item.reason}</span>
           <button onClick={detail} aria-label={(open?"收起 ":"查看详情 ")+a.name}>
             <span>{open?"收起":"查看详情"}</span>{open?<ChevronUp/>:<ChevronDown/>}</button>
         </div>

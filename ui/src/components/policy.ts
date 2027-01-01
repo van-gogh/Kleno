@@ -48,3 +48,17 @@ export function reconcile(plan:PlanReview,report:ExecutionReport) {
   return {items,missing:Math.max(0,report.total-items.length)}
 }
 export const errorHint = (err:unknown) => (err as {actionHint?:string})?.actionHint || "无法完成请求，请重新读取后核对。"
+
+export function localTime(ms:number) {
+  const d=new Date(ms)
+  if(!Number.isFinite(d.getTime()))return {text:"时间未知",utc:undefined}
+  const pad=(n:number)=>String(n).padStart(2,"0")
+  const offset=-d.getTimezoneOffset(),minutes=Math.abs(offset)
+  const zone="UTC"+(offset<0?"-":"+")+Math.floor(minutes/60)+(minutes%60?":"+pad(minutes%60):"")
+  const date=[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join("-")
+  const clock=[d.getHours(),d.getMinutes(),d.getSeconds()].map(pad).join(":")
+  return {text:date+" "+clock+" "+zone,utc:d.toISOString()}
+}
+
+export const receiptHeading=(success:boolean,count:number)=>
+  (success?"成功":"例外")+" "+count+" 项"

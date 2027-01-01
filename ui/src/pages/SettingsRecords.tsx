@@ -4,7 +4,7 @@ import { ipc } from "../lib/ipc"
 import type { AuditPage, AuditQuery, BackupListView } from "../types/kleno"
 import { CopyButton } from "../components/Controls"
 import { CustomSelect } from "../components/CustomSelect"
-import { actions,can,diagnostic,errorHint,modes,outcomes } from "../components/policy"
+import { actions,can,diagnostic,errorHint,localTime,modes,outcomes } from "../components/policy"
 import { useSession } from "../components/Session"
 import { bytes } from "../components/review"
 
@@ -29,6 +29,11 @@ export function License({elapsed,sample}:{elapsed?:number,sample?:number}){
   </>
 }
 
+function RecordTime({ms}:{ms:number}){
+  const {text,utc}=localTime(ms)
+  return <time title={utc} dateTime={utc}>{text}</time>
+}
+
 export function BackupAudit({disabled}:{disabled:boolean}){
   const {info,plan,receipts}=useSession()
   const [list,set]=useState<BackupListView>()
@@ -44,7 +49,7 @@ export function BackupAudit({disabled}:{disabled:boolean}){
       {error&&<p role="alert">{error}</p>}
       {list && !list.backups.length && <p>暂无备份</p>}
       {list?.backups.map(b=><div className="setting" key={b.id}><div>{b.label}
-        <p>{new Date(b.createdAtMs).toLocaleString()}　{b.blockedReason}</p></div>
+        <p><RecordTime ms={b.createdAtMs}/>　{b.blockedReason}</p></div>
         <button className="soft" disabled={disabled||!b.canRollback||
           !can(info,({run:"startupRunToggle",link:"startupLinkToggle",task:"startupTaskToggle"} as const)[b.kind])}
           onClick={()=>plan({kind:"rollback",item:{id:b.id,generation:list.generation}})}>核对回滚</button></div>)}
@@ -78,7 +83,7 @@ function Audit(){
     {page && !page.entries.length && <p>暂无记录</p>}
     {page?.entries.map((e,i)=><div className="entry" key={i}>
       <b>{actions[e.action]} · {outcomes[e.outcome]} {e.count} 项</b>　{bytes(e.bytes)}　{e.reasonCode}
-      <p>{new Date(e.timestampMs).toISOString()}　{modes[e.mode]}　{e.batchId}</p>
+      <p><RecordTime ms={e.timestampMs}/>　{modes[e.mode]}　{e.batchId}</p>
     </div>)}
     <div className="row"><button disabled={!history.length} onClick={()=>turn(history.slice(0,-1))}>上一页</button>
       {history.length+1}<button disabled={!page?.nextCursor} onClick={()=>turn([...history,page!.nextCursor!])}>下一页</button></div>

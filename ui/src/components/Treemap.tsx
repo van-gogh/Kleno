@@ -4,6 +4,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { bytes } from "./review"
 import { colors, ink, inside, type Tile } from "./diskModel"
 
+const nameFont='500 14px "Segoe UI Variable","Microsoft YaHei UI",sans-serif'
+const sizeFont='500 13px "Segoe UI Variable","Microsoft YaHei UI",sans-serif'
+
 function fit(ctx:CanvasRenderingContext2D, text:string, width:number) {
   if (ctx.measureText(text).width<=width) return text
   const chars = Array.from(text)
@@ -69,15 +72,27 @@ export function Treemap({ tiles,active,hover,open,menu }: {
       ctx.clip()
       ctx.fillStyle=color
       ctx.fill()
-      if (width>=64 && height>=32) {
-        const both = width>=112 && height>=64
-        ctx.font='500 14px "Segoe UI Variable","Microsoft YaHei UI",sans-serif'
-        ctx.fillStyle=ink.get(color)!
-        const label=fit(ctx,data.name,width-16)
-        ctx.fillText(label,x,y-(both?11:0))
-        if (both) {
-          ctx.font='13px "Segoe UI Variable",sans-serif'
-          ctx.fillText(bytes(data.value),x,y+11)
+      const shade=ctx.createLinearGradient(0,y0,0,y1)
+      shade.addColorStop(0,"rgba(255,255,255,0.025)")
+      shade.addColorStop(1,"rgba(0,0,0,0.105)")
+      ctx.fillStyle=shade
+      ctx.fillRect(x0,y0,width,height)
+      ctx.fillStyle="rgba(255,255,255,0.13)"
+      ctx.fillRect(x0,y0,width,1)
+      if (width>=32 && height>=24) {
+        const room=width-10
+        const value=bytes(data.value)
+        ctx.font=sizeFont
+        const both=height>=48 && ctx.measureText(value).width<=room
+        ctx.fillStyle=ink
+        ctx.font=nameFont
+        const label=fit(ctx,data.name,room)
+        if(label!=="…") {
+          ctx.fillText(label,x,y-(both?11:0))
+          if (both) {
+            ctx.font=sizeFont
+            ctx.fillText(value,x,y+11)
+          }
         }
       }
       ctx.restore()
@@ -99,5 +114,5 @@ export function Treemap({ tiles,active,hover,open,menu }: {
     }} onPointerLeave={() => {cancelAnimationFrame(frame.current);hover()}}
     onClick={e => { const tile=hit(e); if (tile && e.detail===1) open(tile) }}/>
     {target && <i className="map-focus" style={{left:target.x0,top:target.y0,width:target.x1-target.x0,
-      height:target.y1-target.y0,borderColor:ink.get(target.color)}}/>}</>
+      height:target.y1-target.y0,borderColor:ink}}/>}</>
 }

@@ -27,7 +27,7 @@ export function QuarantineDrawer({ onClose }: PanelProps) {
     return <button className={kind==="purge"?"danger":"soft"} disabled={!eligible||!allowed}
       onClick={()=>plan({kind,item:{id,generation:data.generation}})}>{label}</button>
   }
-  return <Panel title="恢复仓" onClose={onClose}>
+  return <Panel focusContainer title="恢复仓" onClose={onClose}>
     <WriteNotice/>
     {error && <p role="alert">{error}</p>}
     {data?<><div>
@@ -38,7 +38,7 @@ export function QuarantineDrawer({ onClose }: PanelProps) {
     <div className="scroll" tabIndex={0}>
       {data.warnings.filter(w=>!info?.blockedReasons.includes(w)).map((w,i)=><p className="medium" key={i}>{w}</p>)}
       {recent && button(recent.id,"restore","查看最近批次恢复",recent.canRestore||recent.entries.some(e=>e.canRestore))}
-      {!batches.length && <Empty>暂无隔离记录</Empty>}
+      {!batches.length && <Empty>隔离后的文件按同卷暂存于此，随时可一键还原</Empty>}
       {batches.map(b=><section key={b.id}>
         <h3>{new Date(b.createdAtMs).toLocaleString()} · {b.entries.length} 项</h3>
         <div className="row">{button(b.id,"restore","核对恢复",b.canRestore||b.entries.some(e=>e.canRestore))}

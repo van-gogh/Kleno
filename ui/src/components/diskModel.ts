@@ -3,7 +3,7 @@ import type { DiskNode } from "../types/kleno"
 export const fields = { 实占:"allocatedBytes", 逻辑:"logicalBytes", 预计可回收:"reclaimableBytes" } as const
 export type Metric = keyof typeof fields
 export type Tile = { node?:DiskNode, name:string, value:number, color:string }
-export const colors = ["#8D6A56","#966D36","#7E6E7D","#877966","#B45A3C","#657E70"]
+export const colors = ["#2D4A6B","#6C4A2B","#4A3E63","#2B5B56","#6E3A3B","#39505C"]
 
 export function diskIndex(nodes:DiskNode[]) {
   const byId = new Map(nodes.map(n => [n.id,n]))
@@ -66,4 +66,4 @@ export function luminance(color:string) {
     .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
   return .2126*r+.7152*g+.0722*b
 }
-export const ink=new Map(colors.map(color=>[color,luminance(color)>.179?"#000000":"#ffffff"]))
+export const ink="#F5F8FC"

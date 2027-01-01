@@ -4,8 +4,8 @@ import assert from "node:assert/strict"
 import { cleanExample, startupExample, uninstallExample } from "./examples.ts"
 import { catalog, startup, candidate, restrictions } from "./review.ts"
 import { cleanModel, suffixes } from "./cleanModel.ts"
-import { needsPreview, retain } from "./request.ts"
-import { can, diagnostic, impact, menuIndex, outside, reconcile, validSettings } from "./policy.ts"
+import { needsPreview, refreshFocus, retain } from "./request.ts"
+import { can, diagnostic, impact, localTime, menuIndex, receiptHeading, outside, reconcile, validSettings } from "./policy.ts"
 import { colors, ink, luminance } from "./diskModel.ts"
 
 test("dual impact uses only unique eligible isolation, with zero distinct from N/A",()=>{
@@ -103,8 +103,50 @@ test("incomplete receipt keeps missing outcomes unverified, excludes preflight c
 })
 
 test("treemap labels and inner focus ring exceed minimum contrast",()=>{
+  assert.equal(new Set(colors).size,6)
+  assert.equal(ink,"#F5F8FC")
   for(const color of colors) {
-    const pair=[luminance(color),luminance(ink.get(color))].sort((a,b)=>a-b)
-    assert.ok((pair[1]+.05)/(pair[0]+.05)>=4.5,color)
+    const bright=color.replace(/[0-9A-F]{2}/gi,v=>Math.ceil(parseInt(v,16)*.975+255*.025).toString(16))
+    for(const bg of [color,bright])
+      assert.ok((luminance(ink)+.05)/(luminance(bg)+.05)>=5.2,bg)
   }
+})
+
+test("P31 returns focus after commit once to the invoking button only on explicit dismissal",()=>{
+  const focus=refreshFocus(),calls=[]
+  const button=name=>({isConnected:true,offsetWidth:110,closest:()=>null,focus:opts=>calls.push([name,opts])})
+  focus.record("clean",button("重新扫描"))
+  focus.record("startup",button("检查建议"))
+  focus.dismiss("startup",true)
+  assert.deepEqual(calls,[])
+  focus.commit()
+  focus.commit()
+  assert.deepEqual(calls,[["检查建议",{preventScroll:true}]])
+  focus.dismiss("clean",true)
+  focus.commit()
+  assert.deepEqual(calls[1],["重新扫描",{preventScroll:true}])
+  for(const change of [{disabled:true},{isConnected:false},{offsetWidth:0},{closest:()=>({})}]){
+    focus.record("clean",{...button("unavailable"),...change})
+    focus.dismiss("clean",true)
+    focus.commit()
+  }
+  focus.record("clean",button("navigation"))
+  focus.dismiss("clean",false)
+  focus.commit()
+  assert.equal(calls.length,2)
+})
+
+test("backup and audit share local wall time and retain UTC for inspection",()=>{
+  const ms=new Date(2027,0,2,9,4,5,123).getTime()
+  const stamp=localTime(ms)
+  assert.match(stamp.text,/^2027-01-02 09:04:05 UTC[+-]\d{1,2}(:\d{2})?$/)
+  const [,sign,h,m]=stamp.text.match(/UTC([+-])(\d+)(?::(\d+))?$/)
+  assert.ok((sign==="-"?-1:1)*(Number(h)*60+Number(m??0))===-new Date(ms).getTimezoneOffset())
+  assert.equal(stamp.utc,new Date(ms).toISOString())
+  assert.equal(localTime(NaN).text,"时间未知")
+})
+
+test("receipt headings separate exception count from recovery suggestions",()=>{
+  assert.equal(receiptHeading(false,12),"例外 12 项")
+  assert.equal(receiptHeading(true,1),"成功 1 项")
 })

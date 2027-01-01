@@ -34,7 +34,12 @@ dialog section { margin:12px 0 20px }
 .drawer .entry .row { flex-wrap:wrap }
 .drawer .entry .path { margin-block:4px }
 .drawer summary { justify-content:flex-start; white-space:normal; text-align:left }
-.drawer progress { width:100%; accent-color:#8dc5fd; height:8px }
+.drawer progress { display:block; width:100%; height:4px; margin-top:10px; appearance:none;
+  background:rgba(255,255,255,.08); border:0; border-radius:4px; overflow:hidden }
+.drawer progress::-webkit-progress-bar { background:transparent }
+.drawer progress::-webkit-progress-value { background:#8dc5fd; border-radius:4px }
+.drawer button[data-return] { padding-bottom:1px; min-height:32px }
+@media(forced-colors:active) { .drawer progress { appearance:auto } }
 .drawer .entry .soft,.drawer .soft { padding-inline:14px }
 .drawer .scroll section:first-child { margin-top:0 }
 .drawer .danger { color:#ffb3ae }
