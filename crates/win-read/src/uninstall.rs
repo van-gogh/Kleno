@@ -31,23 +31,13 @@ fn absolute(path: &str) -> bool {
 
 #[cfg(windows)]
 pub(crate) fn local(path: &str) -> bool {
-    use std::{os::windows::fs::MetadataExt, path::Path};
-    use windows::{Win32::Storage::FileSystem::GetDriveTypeW, core::HSTRING};
-    if !absolute(path) {
+    if !absolute(path) || !crate::fs::volume::local_path(path) {
         return false;
     }
-    // SAFETY: Validated ASCII drive prefix, terminated UTF-16 root lives through GetDriveTypeW.
-    if unsafe { GetDriveTypeW(&HSTRING::from(&path[..3])) } != 3 {
+    let Some(dir) = std::path::Path::new(path).parent() else {
         return false;
-    }
-    for parent in Path::new(path).ancestors().skip(1) {
-        match parent.symlink_metadata() {
-            Ok(m) if m.file_attributes() & 0x400 == 0 => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            _ => return false,
-        }
-    }
-    true
+    };
+    crate::fs::native::check_parents(dir).is_ok()
 }
 
 enum Command<'a> {
@@ -81,7 +71,7 @@ fn parse(command: &str) -> Command<'_> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     if matches!(leaf.as_str(), "msiexec" | "msiexec.exe") {
-        if path.contains(['\\', '/']) && !absolute(path) {
+        if path.contains(['\\', '/']) {
             return Command::Rejected;
         }
         let args = args.trim().to_ascii_lowercase();
@@ -92,8 +82,9 @@ fn parse(command: &str) -> Command<'_> {
         }
         return Command::Rejected;
     }
-    let args = args.to_ascii_lowercase();
+    let args = args.trim().to_ascii_lowercase();
     if !absolute(path)
+        || !args.is_empty()
         || !leaf.ends_with(".exe")
         || matches!(
             leaf.as_str(),
@@ -111,19 +102,6 @@ fn parse(command: &str) -> Command<'_> {
                 | "python.exe"
                 | "node.exe"
         )
-        || [
-            ".cmd",
-            ".bat",
-            ".ps1",
-            ".vbs",
-            ".js",
-            "--unregister",
-            "powershell",
-            "cmd.exe",
-            "javascript:",
-        ]
-        .iter()
-        .any(|s| args.contains(s))
     {
         return Command::Rejected;
     }
@@ -135,8 +113,7 @@ fn verify(path: &str) -> &'static str {
     if local(path) {
         return match std::fs::symlink_metadata(path) {
             Ok(m)
-                if m.is_file()
-                    && std::os::windows::fs::MetadataExt::file_attributes(&m) & 0x400 == 0 =>
+                if m.is_file() && crate::fs::file_proof(path).is_ok_and(|p| p.link_count == 1) =>
             {
                 "verified"
             }
@@ -148,61 +125,12 @@ fn verify(path: &str) -> &'static str {
     "unknown"
 }
 
-// Cargo's frozen windows features omit ApplicationModel and Foundation_Collections.
-// Use the OS WinRT projection with fixed scripts and no registry/user input.
 #[cfg(windows)]
-pub(crate) fn packages(startup: bool) -> Rows {
-    use std::{os::windows::process::CommandExt, process::Command};
-    let Ok(root) = crate::known_folders::shell_folder("Windows") else {
-        return vec![];
-    };
-    let script = r#"
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$manager = [Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime]::new()
-foreach ($p in $manager.FindPackagesForUser('')) {
-    try {
-        if ($p.IsFramework -or $p.IsResourcePackage) { continue }
-        $id = $p.Id.FullName
-        if ($startup) {
-            $file = [IO.Path]::Combine($p.InstalledLocation.Path,'AppxManifest.xml')
-            $r = [Xml.XmlReader]::Create($file)
-            try {
-                while ($r.Read()) {
-                    if ($r.LocalName -eq 'StartupTask' -and $r.GetAttribute('TaskId')) {
-                        $id + [char]9 + $r.GetAttribute('TaskId')
-                    }
-                }
-            } finally { $r.Dispose() }
-        } else { $id + [char]9 + $p.Id.Name }
-    } catch {}
-}
-"#;
-    let mode = if startup {
-        "$startup=$true;"
-    } else {
-        "$startup=$false;"
-    };
-    let Ok(out) = Command::new(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
-        .creation_flags(0x08000000)
-        .args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!("{mode}{script}"),
-        ])
-        .output()
-    else {
-        return vec![];
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|s| {
-            let (id, name) = s.split_once('\t')?;
-            Some((id.into(), name.into()))
-        })
-        .collect()
-}
+mod packages;
+#[cfg(windows)]
+pub(crate) use packages::packages;
+mod proof;
+pub use proof::{AppProof, inventory};
 
 struct Record {
     app: InstalledApp,
@@ -273,20 +201,29 @@ fn registered(key: &str, values: Rows) -> Option<Record> {
     })
 }
 
-fn records() -> Vec<Record> {
+fn records() -> (Vec<Record>, bool) {
+    let mut complete = true;
     let mut result = vec![];
     // The 32-bit view maps to WOW6432Node. Do not redirect the path twice.
     for hive in ["HKLM64", "HKLM32", "HKCU"] {
         let root = format!(r"{hive}\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
-        for (child, _) in WindowsRegistry
-            .values(&format!(r"{root}\*"))
-            .unwrap_or_default()
-        {
+        let keys = match WindowsRegistry.values(&format!(r"{root}\*")) {
+            Ok(values) => values,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                complete = false;
+                continue;
+            }
+        };
+        for (child, _) in keys {
             let key = format!(r"{root}\{child}");
-            if let Ok(values) = WindowsRegistry.values(&key)
-                && let Some(row) = registered(&key, values)
-            {
-                result.push(row)
+            match WindowsRegistry.values(&key) {
+                Ok(values) => {
+                    if let Some(row) = registered(&key, values) {
+                        result.push(row)
+                    }
+                }
+                Err(_) => complete = false,
             }
         }
     }
@@ -311,29 +248,35 @@ fn records() -> Vec<Record> {
             exe: String::new(),
         });
     }
-    result
+    (result, complete)
 }
 
 pub fn installed_apps() -> io::Result<Vec<InstalledApp>> {
-    Ok(records().into_iter().map(|r| r.app).collect())
+    Ok(records().0.into_iter().map(|r| r.app).collect())
 }
 
 // Numeric prefixes preserve grouping even for unordered fixture maps. Never export raw arguments.
-pub(crate) fn rows() -> Rows {
+pub(crate) fn rows(apps: &[AppProof]) -> Rows {
     let mut out = vec![];
-    for (i, r) in records().into_iter().enumerate() {
-        let a = r.app;
+    for (i, r) in apps.iter().enumerate() {
+        let a = r.app.clone();
         for (k, v) in [
             ("Key", a.id.0),
+            ("Hive", r.hive.into()),
+            ("Scope", r.scope.into()),
+            ("View", r.view.to_string()),
+            ("Sid", r.sid.clone().unwrap_or_default()),
+            ("Complete", r.complete.to_string()),
+            ("UserMsi", r.user_msi.to_string()),
             ("DisplayName", a.name),
             ("Publisher", a.publisher.unwrap_or_default()),
             ("DisplayVersion", a.version.unwrap_or_default()),
             ("InstallLocation", a.install_location.unwrap_or_default()),
             ("Bytes", a.size.logical_bytes.to_string()),
             ("Protected", a.protected_reason.unwrap_or_default()),
-            ("ProductCode", r.code),
+            ("ProductCode", r.code.clone()),
             ("Status", r.status.into()),
-            ("Exe", r.exe),
+            ("Exe", r.exe.clone()),
             ("Source", format!("{:?}", a.source)),
         ] {
             if !v.is_empty() {
@@ -354,11 +297,12 @@ mod tests {
             matches!(parse(&format!("MsiExec.exe /I{}",code.to_lowercase())),Command::Msi(id) if id==code)
         );
         assert!(matches!(
-            parse(r#""Z:\Test App\remove.exe" /u"#),
+            parse(r#""Z:\Test App\remove.exe""#),
             Command::Exe(r"Z:\Test App\remove.exe")
         ));
         for bad in [
             r"msiexec /X{123}",
+            r"Z:\remove.exe /u",
             r"\\server\msiexec.exe /X{ABCDEF12-3456-7890-ABCD-123456789012}",
             r"Z:\remove.exe | whoami",
             r"Z:\cmd.exe /c a",

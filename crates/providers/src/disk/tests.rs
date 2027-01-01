@@ -100,3 +100,43 @@ fn other_is_expandable_and_rectangles_cover_one_layer() {
     let other = snapshot.rects.iter().find(|r| r.id == bucket.id).unwrap();
     assert!((other.width * other.height - 300. / 10300.).abs() < 1e-10);
 }
+
+#[test]
+fn catalog_contains_only_proven_non_synthetic_nodes() {
+    use crate::clean::protection::*;
+    let mut fs = InMemoryFs::default();
+    for p in [
+        r"C:\x",
+        r"C:\nested\ok",
+        r"C:\deny\a",
+        r"C:\Orca\b",
+        r"C:\unknown",
+        r"C:\offline",
+    ] {
+        fs.files.insert(
+            p.into(),
+            SizeMetrics::new(1, 4, 1, p.ends_with("offline"), false),
+        );
+    }
+    let reg = kleno_fixtures::InMemoryRegistry::default();
+    let proof = |p: &str| {
+        if p.ends_with("unknown") {
+            unavailable(p)
+        } else {
+            fixture(p)
+        }
+    };
+    let input = ScanFs {
+        fs: &fs,
+        registry: &reg,
+        proof: &proof,
+    };
+    let mut policy = default_policy();
+    policy.protected_roots.push(r"C:\deny".into());
+    let report = scan_catalog(ScanGeneration(9), &input, r"C:\", 10, &policy);
+    assert_eq!(report.catalog.len(), 2);
+    for n in &report.snapshot.nodes {
+        assert_eq!(n.can_reveal, matches!(n.name.as_str(), "x" | "ok"));
+        assert_eq!(n.can_reveal, report.catalog.contains_key(&n.id));
+    }
+}

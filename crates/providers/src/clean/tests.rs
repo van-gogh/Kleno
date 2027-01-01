@@ -29,9 +29,20 @@ fn system_temp_requires_age_admin_and_single_local_link() {
     };
     assert!(run(None).candidates.is_empty());
     let result = run(Some(2));
-    assert_eq!(result.candidates.len(), 1);
+    assert_eq!(result.candidates.len(), 5);
+    assert!(
+        result
+            .candidates
+            .iter()
+            .all(|v| v.requires_admin && !v.can_plan())
+    );
     assert!(result.candidates[0].requires_admin);
-    assert!(result.candidates[0].display_path.ends_with("ok.tmp"));
+    assert!(
+        result
+            .candidates
+            .iter()
+            .any(|v| v.display_path.ends_with("ok.tmp"))
+    );
 }
 
 #[test]
@@ -83,13 +94,13 @@ fn rules_and_sentinels() {
             .iter()
             .all(|i| !i.selected && !i.evidence.is_empty())
     );
-    assert_eq!(out.candidates.iter().filter(|i| i.can_plan()).count(), 14);
+    assert_eq!(out.candidates.iter().filter(|i| i.can_plan()).count(), 13);
     assert_eq!(
         out.candidates
             .iter()
             .filter(|i| i.risk == RiskLevel::Protected)
             .count(),
-        4
+        7
     );
     assert_eq!(
         out.candidates
@@ -104,7 +115,7 @@ fn rules_and_sentinels() {
             .iter()
             .map(|c| c.reclaimable_bytes)
             .sum::<u64>(),
-        80
+        76
     );
     assert_eq!(
         out.categories
@@ -113,7 +124,7 @@ fn rules_and_sentinels() {
             .unwrap()
             .candidate_ids
             .len(),
-        1
+        3
     );
 }
 
@@ -124,12 +135,7 @@ fn known_folder_resolution_honors_redirects_and_missing_roots() {
         "Temp" => Ok(r"D:\Scratch".into()),
         _ => Err(std::io::ErrorKind::NotFound.into()),
     });
-    assert!(
-        roots
-            .iter()
-            .any(|(s, r)| *s == Temp
-                && std::path::Path::new(r) == std::path::Path::new(r"D:\Scratch"))
-    );
+    assert!(!roots.iter().any(|(_, r)| r == r"D:\Scratch"));
     assert!(roots.iter().any(|(s, r)| *s == Uv
         && std::path::Path::new(r) == std::path::Path::new(r"D:\Redirected").join(r"uv\cache")));
     assert!(!roots.iter().any(|(s, _)| *s == Roaming));
@@ -168,4 +174,61 @@ fn explicit_roots_do_not_override_active_projects() {
             .iter()
             .all(|c| !c.selected && !c.can_plan() && c.size.reclaimable_bytes == 0)
     );
+}
+
+#[test]
+fn cutoff_and_protected_identity() {
+    use protection::*;
+    const DAY: u64 = 86_400_000;
+    assert_eq!(temp_cutoff(DAY, 0), None);
+    assert_eq!(temp_cutoff(0, 1), None);
+    assert_eq!(temp_cutoff(366 * DAY, 365), Some(DAY));
+    assert_eq!(temp_cutoff(366 * DAY, 366), None);
+    let mut fs = InMemoryFs::default();
+    let mut registry = kleno_fixtures::InMemoryRegistry::default();
+    registry
+        .keys
+        .entry("@folders".into())
+        .or_default()
+        .insert("LocalAppData".into(), r"D:\Local".into());
+    let root = r"D:\Local\Temp";
+    for name in ["One", "OnePlus"] {
+        fs.files.insert(
+            format!(r"{root}\{name}\a.tmp"),
+            SizeMetrics::new(1, 4, 1, false, false),
+        );
+    }
+    let inputs = ScanFs {
+        fs: &fs,
+        registry: &registry,
+        proof: &fixture,
+    };
+    let mut p = default_policy();
+    p.mode = WriteMode::FullWriteUser;
+    p.allowed_actions.insert(ActionKind::QuarantineIsolate);
+    p.known_roots.push(root.into());
+    p.protected_roots.push(format!(r"{root}\One").into());
+    let run = |p: &PolicySnapshot, now| scan_catalog(ScanGeneration(7), &inputs, p, now);
+    for n in 0..=2 {
+        p.temp_cutoff_ms = temp_cutoff(7 * DAY + n, 7);
+        assert_eq!(run(&p, 7 * DAY + n).proofs.len(), usize::from(n == 2));
+    }
+    p.protection.paths.push(ProtectedPathRecord {
+        id: CandidateId("p".into()),
+        kind: ProtectedPathKind::File,
+        canonical_path: r"D:\old".into(),
+        volume_guid: "vol".into(),
+        file_id: file_id(&[1; 16]),
+    });
+    assert!(run(&p, 7 * DAY + 2).proofs.is_empty());
+    p.protection.paths.clear();
+    p.protection.apps.push(ProtectedAppRecord {
+        id: CandidateId("a".into()),
+        identity: "id".into(),
+        scope: "user".into(),
+        source: AppInstallSource::Win32Registry,
+        verified_roots: vec![],
+        exe_identity: Some(file_id(&[1; 16])),
+    });
+    assert!(run(&p, 7 * DAY + 2).proofs.is_empty());
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use crate::clean::{ScanFs, protection::Protection};
 use kleno_domain::{
-    CandidateId, DiskNode, DiskScanSnapshot, ScanGeneration, SizeMetrics, VirtualFs,
+    CandidateId, DiskNode, DiskScanSnapshot, FileProof, PolicySnapshot, ScanGeneration,
+    SizeMetrics, VirtualFs,
 };
 use std::{collections::HashMap, io};
 
@@ -12,6 +14,7 @@ mod treemap;
 #[derive(Default)]
 pub struct ScanReport {
     pub snapshot: DiskScanSnapshot,
+    pub catalog: HashMap<CandidateId, FileProof>,
     pub top_files: Vec<DiskNode>,
     pub permission_skips: usize,
     pub reparse_skips: usize,
@@ -58,8 +61,40 @@ pub fn scan_root(
     root: &str,
     top_n: usize,
 ) -> ScanReport {
+    build(generation, fs, root, top_n, None)
+}
+
+/// The caller retains the catalog under snapshot.generation. Only snapshot crosses IPC.
+pub fn scan_catalog(
+    generation: ScanGeneration,
+    fs: &ScanFs<'_>,
+    root: &str,
+    top_n: usize,
+    policy: &PolicySnapshot,
+) -> ScanReport {
+    build(
+        generation,
+        fs.fs,
+        root,
+        top_n,
+        Some(&Protection::new(fs, policy)),
+    )
+}
+
+fn build(
+    generation: ScanGeneration,
+    fs: &dyn VirtualFs,
+    root: &str,
+    top_n: usize,
+    guard: Option<&Protection<'_>>,
+) -> ScanReport {
     let mut report = ScanReport::default();
     report.snapshot.generation = generation;
+    let drive =
+        root.len() == 3 && root.ends_with(":\\") && root.as_bytes()[0].is_ascii_alphabetic();
+    if !(drive || crate::clean::rules::valid(root.trim_end_matches('\\'))) {
+        return report;
+    }
     let mut paths = match fs.list(root) {
         Ok(paths) => paths,
         Err(e) => {
@@ -107,7 +142,9 @@ pub fn scan_root(
             let index = match indices.get(&full) {
                 Some(None) => continue 'entry,
                 Some(Some(i)) => {
-                    if !leaf {
+                    if !leaf && !nodes[*i].is_directory {
+                        nodes[*i].can_reveal = false;
+                        report.catalog.remove(&nodes[*i].id);
                         nodes[*i].is_directory = true;
                     }
                     *i
@@ -160,8 +197,23 @@ pub fn scan_root(
                         full.clone(),
                         (!reparse && !size.is_cloud_placeholder).then_some(i),
                     );
+                    let can_reveal = leaf
+                        && !reparse
+                        && !size.is_cloud_placeholder
+                        && guard
+                            .and_then(|g| g.check(&full, directory).ok())
+                            .is_some_and(|proof| {
+                                if !directory
+                                    && (size.logical_bytes != proof.logical_bytes
+                                        || proof.link_count != size.hard_link_count)
+                                {
+                                    return false;
+                                }
+                                report.catalog.insert(id(generation, i), proof);
+                                true
+                            });
                     nodes.push(DiskNode {
-                        can_reveal: false,
+                        can_reveal,
                         id: id(generation, i),
                         parent_id: Some(nodes[parent].id.clone()),
                         name: name.into(),

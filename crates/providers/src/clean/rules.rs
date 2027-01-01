@@ -2,54 +2,119 @@
 use super::{CandidateEvidence, Scope};
 use kleno_domain::RiskLevel::{self, *};
 
-pub(super) fn valid(path: &str) -> bool {
+pub(crate) fn valid(path: &str) -> bool {
     path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && path.get(1..3) == Some(":\\")
-        && path[3..]
-            .split('\\')
-            .all(|s| !s.is_empty() && !s.ends_with([' ', '.']) && !s.contains(['/', ':', '\0']))
+        && path[3..].split('\\').all(|s| {
+            !s.is_empty()
+                && !s.ends_with([' ', '.'])
+                && !s.contains(['/', ':', '\0', '?', '*', '"', '<', '>', '|'])
+        })
 }
 
-pub(super) fn sensitive(path: &str) -> bool {
-    path.split('\\').any(|part| {
-        matches!(
-            part,
-            ".git"
-                | ".ssh"
-                | ".aws"
-                | ".gnupg"
-                | ".codex"
-                | ".orca"
-                | "backup"
-                | "backups"
-                | "quarantine"
-                | "sessions"
-                | "cookies"
-                | "login data"
-                | "bookmarks"
-                | "local storage"
-                | "indexeddb"
-                | "attachments"
-                | "downloads-music"
-                | "chatfiles"
-                | "userdata"
-                | "system32"
-                | "winsxs"
-                | "installer"
-                | "config"
-                | "credentials"
-                | "kleno"
-                | "workspaces"
-        ) || part
-            .split(['-', '_', '.', ' '])
-            .any(|s| matches!(s,"mes"|"bidsys"|"codex"|"backup"|"signed"|"orca" if part!="orca"))
-            || [
-                ".db", ".sqlite", ".sqlite3", "-wal", "-shm", ".bak", ".vhdx", ".pem", ".key",
-                ".mp3", ".flac", ".ncm", ".pfx", ".rs", ".ts", ".py", ".js",
+pub(crate) fn sensitive(path: &str) -> bool {
+    path.split('\\').nth(1) == Some("windows")
+        || path.split('\\').any(|part| {
+            matches!(
+                part,
+                ".git"
+                    | ".ssh"
+                    | ".hg"
+                    | ".svn"
+                    | "programdata"
+                    | "windowsapps"
+                    | "program files"
+                    | "program files (x86)"
+                    | "$recycle.bin"
+                    | "system volume information"
+                    | "database"
+                    | "databases"
+                    | "mysql"
+                    | "postgresql"
+                    | "mongodb"
+                    | "redis"
+                    | "repo"
+                    | "repos"
+                    | "repository"
+                    | "projects"
+                    | "project"
+                    | "repositories"
+                    | "secrets"
+                    | "keys"
+                    | "vault"
+                    | "备份"
+                    | "数据库"
+                    | ".aws"
+                    | ".gnupg"
+                    | ".codex"
+                    | ".orca"
+                    | "backup"
+                    | "backups"
+                    | "quarantine"
+                    | "sessions"
+                    | "cookies"
+                    | "login data"
+                    | "bookmarks"
+                    | "local storage"
+                    | "indexeddb"
+                    | "attachments"
+                    | "downloads-music"
+                    | "chatfiles"
+                    | "userdata"
+                    | "system32"
+                    | "winsxs"
+                    | "installer"
+                    | "config"
+                    | "credentials"
+                    | "kleno"
+                    | "workspaces"
+            ) || [
+                "orca",
+                "codex",
+                "bidsys",
+                "kleno",
+                "id_rsa",
+                "id_ed25519",
+                "id_ecdsa",
+                "id_dsa",
+                ".env",
+                "backup",
             ]
             .iter()
-            .any(|s| part.ends_with(s))
-    })
+            .any(|s| part.contains(s))
+                || part.split(['-', '_', '.', ' ']).any(|s| {
+                    matches!(
+                        s,
+                        "mes"
+                            | "bidsys"
+                            | "codex"
+                            | "backup"
+                            | "signed"
+                            | "orca"
+                            | "kleno"
+                            | "db"
+                            | "sqlite"
+                            | "sqlite3"
+                            | "bak"
+                            | "mdf"
+                            | "ldf"
+                            | "sql"
+                            | "pem"
+                            | "key"
+                            | "pfx"
+                            | "ppk"
+                            | "kdbx"
+                            | "id_rsa"
+                            | "vhdx"
+                    )
+                })
+                || [
+                    ".db", ".sqlite", ".sqlite3", "-wal", "-shm", ".bak", ".vhdx", ".pem", ".key",
+                    ".mp3", ".flac", ".ncm", ".pfx", ".rs", ".ts", ".py", ".js",
+                ]
+                .iter()
+                .any(|s| part.ends_with(s))
+        })
 }
 
 pub(super) struct Rule {

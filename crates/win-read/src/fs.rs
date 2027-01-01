@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[path = "file_proof.rs"]
+pub mod file_proof;
+#[path = "volume.rs"]
+pub mod volume;
+pub use file_proof::file_proof;
 use kleno_domain::{SizeMetrics, VirtualFs};
 use std::{
     cell::RefCell,
@@ -12,6 +17,7 @@ use std::{
 
 #[derive(Default)]
 struct Listing {
+    projects: HashMap<std::path::PathBuf, bool>,
     owners: HashMap<(u32, u64), String>,
     denied: HashSet<String>,
 }
@@ -55,6 +61,26 @@ impl WindowsFs {
             depth: depth.clamp(1, 64),
             ..WindowsFs
         }
+    }
+
+    /// Scan-only gate. An incomplete/truncated listing cannot disprove a repository.
+    /// A later live validation must use a fresh instance, never a previous listing.
+    pub fn scan_proof(&self, path: &str) -> io::Result<kleno_domain::FileProof> {
+        self.check()?;
+        let proof = file_proof(path)?;
+        let mut listing = self.listing.borrow_mut();
+        let cache = &mut listing.get_or_insert_with(Listing::default).projects;
+        for dir in proof
+            .final_path
+            .ancestors()
+            .skip(usize::from(proof.attributes & 16 == 0))
+        {
+            if *cache.entry(dir.into()).or_insert_with(||{
+                [".git",".hg",".svn",".kleno-protect","AGENTS.md","package.json","Cargo.toml","pyproject.toml","go.mod","pom.xml"].iter().any(|marker|
+                    !matches!(dir.join(marker).symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound))
+            }){return Err(io::ErrorKind::PermissionDenied.into())}
+        }
+        Ok(proof)
     }
 
     fn check(&self) -> io::Result<()> {
@@ -107,17 +133,13 @@ mod native {
 }
 
 #[cfg(windows)]
+mod measure;
+#[cfg(windows)]
 pub(crate) mod native {
     use super::*;
-    use std::{
-        os::windows::io::{FromRawHandle, OwnedHandle},
-        path::Path,
-    };
+    use std::path::Path;
     use windows::{
-        Win32::{
-            Foundation::{ERROR_SUCCESS, GetLastError, SetLastError},
-            Storage::FileSystem::*,
-        },
+        Win32::Storage::FileSystem::*,
         core::{HSTRING, PCWSTR},
     };
 
@@ -134,7 +156,7 @@ pub(crate) mod native {
         cloud(attrs) || attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
     }
 
-    fn attributes(name: &HSTRING) -> io::Result<WIN32_FILE_ATTRIBUTE_DATA> {
+    pub(super) fn attributes(name: &HSTRING) -> io::Result<WIN32_FILE_ATTRIBUTE_DATA> {
         let mut meta = WIN32_FILE_ATTRIBUTE_DATA::default();
         // SAFETY: Query attributes without opening recall-on-open placeholders.
         // The terminated path and matching standard data buffer outlive this call.
@@ -175,7 +197,7 @@ pub(crate) mod native {
         listing: &mut Listing,
     ) -> io::Result<Vec<String>> {
         let path = Path::new(root);
-        if !path.is_absolute() || root.contains('\0') {
+        if !volume::local_path(root) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if check_parents(path)? & FILE_ATTRIBUTE_DIRECTORY.0 == 0 {
@@ -263,137 +285,8 @@ pub(crate) mod native {
         Ok(paths)
     }
 
-    fn join(high: u32, low: u32) -> u64 {
-        (u64::from(high) << 32) | u64::from(low)
-    }
-
-    fn compressed(path: PCWSTR) -> Option<u64> {
-        let mut high = 0;
-        // SAFETY: Thread-local error state disambiguates a valid all-ones low word.
-        unsafe { SetLastError(ERROR_SUCCESS) };
-        // SAFETY: Path is backed by the caller's HSTRING, high is a live output.
-        let low = unsafe { GetCompressedFileSizeW(path, Some(&mut high)) };
-        // SAFETY: Read the calling thread's last error immediately on ambiguous result.
-        if low == INVALID_FILE_SIZE && unsafe { GetLastError() } != ERROR_SUCCESS {
-            return None;
-        }
-        Some(join(high, low))
-    }
-
-    fn fallback(meta: &WIN32_FILE_ATTRIBUTE_DATA) -> Measurement {
-        let attrs = meta.dwFileAttributes;
-        let logical = if attrs & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
-            0
-        } else {
-            join(meta.nFileSizeHigh, meta.nFileSizeLow)
-        };
-        // No link count or reliable allocation available. Never claim reclaimable bytes.
-        (
-            SizeMetrics::new(
-                logical,
-                if blocked(attrs) { 0 } else { logical },
-                0,
-                cloud(attrs),
-                attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0,
-            ),
-            None,
-        )
-    }
-
-    pub(super) fn measure(input: &str) -> io::Result<Measurement> {
-        if input.contains('\0') {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let path = Path::new(input).components().as_path();
-        let name = HSTRING::from(path);
-        let wide = PCWSTR(name.as_ptr());
-        let meta = attributes(&name)?;
-        if blocked(meta.dwFileAttributes) || meta.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0
-        {
-            return Ok(fallback(&meta));
-        }
-        // SAFETY: NUL-terminated name stays live. Only open existing attributes, never data.
-        let Ok(handle) = (unsafe {
-            CreateFileW(
-                wide,
-                FILE_READ_ATTRIBUTES.0,
-                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                None,
-                OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS
-                    | FILE_FLAG_OPEN_REPARSE_POINT
-                    | FILE_FLAG_OPEN_NO_RECALL,
-                None,
-            )
-        }) else {
-            return Ok(fallback(&meta));
-        };
-        // SAFETY: CreateFileW succeeded and ownership transfers exactly once until scope exit.
-        let _owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: The owned handle is live and info is an exclusive full-size output.
-        if unsafe { GetFileInformationByHandle(handle, &mut info) }.is_err() {
-            return Ok(fallback(&meta));
-        }
-        let attrs = info.dwFileAttributes;
-        let logical = join(info.nFileSizeHigh, info.nFileSizeLow);
-        let mut standard = FILE_STANDARD_INFO::default();
-        // SAFETY: FileStandardInfo matches the writable buffer and its exact size.
-        let allocation = unsafe {
-            GetFileInformationByHandleEx(
-                handle,
-                FileStandardInfo,
-                std::ptr::from_mut(&mut standard).cast(),
-                size_of::<FILE_STANDARD_INFO>() as u32,
-            )
-        }
-        .ok()
-        .and_then(|_| u64::try_from(standard.AllocationSize).ok());
-        let allocated = if blocked(attrs) || attrs & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
-            Some(0)
-        } else if attrs & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE).0 != 0 {
-            compressed(wide).or(allocation)
-        } else {
-            allocation
-        };
-        let mut size = SizeMetrics::new(
-            logical,
-            allocated.unwrap_or(logical),
-            info.nNumberOfLinks,
-            cloud(attrs),
-            attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0,
-        );
-        if attrs & FILE_ATTRIBUTE_READONLY.0 != 0 || allocated.is_none() {
-            size.reclaimable_bytes = 0;
-        }
-        Ok((
-            size,
-            Some((
-                info.dwVolumeSerialNumber,
-                join(info.nFileIndexHigh, info.nFileIndexLow),
-            )),
-        ))
-    }
+    pub(super) use super::measure::measure;
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn volume_and_index_are_scoped_to_listing() {
-        let mut listing = Listing::default();
-        for (vol, path, expected) in [(1, "a", 4096), (1, "b", 0), (2, "b", 4096), (1, "a", 4096)] {
-            let mut size = SizeMetrics::new(1, 4096, 2, false, false);
-            listing.charge((vol, 7), path, &mut size);
-            assert_eq!(size.allocated_bytes, expected);
-            assert_eq!(size.reclaimable_bytes, 0);
-        }
-    }
-
-    #[test]
-    fn cancelled_before_any_io() {
-        let fs = WindowsFs::bounded(Arc::new(AtomicBool::new(true)), 10, 2);
-        assert_eq!(fs.list("").unwrap_err().kind(), io::ErrorKind::Interrupted);
-    }
-}
+mod tests;

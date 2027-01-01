@@ -63,186 +63,249 @@ fn inspectable(path: &str, roots: &Folders) -> bool {
         .any(|r| path != r && below(path, &r))
 }
 
-fn inspect(path: &str, fs: &dyn VirtualFs, e: &mut Entry) -> Option<SizeMetrics> {
-    let files = fs.list(path).ok()?;
-    let mut size = match fs.metrics(path) {
-        Ok(m) => m,
-        Err(_) if files.is_empty() => return None,
-        Err(_) => SizeMetrics::default(),
+fn inspect(path: &str, fs: &dyn VirtualFs, e: &mut Entry) -> Vec<(String, SizeMetrics)> {
+    let Ok(files) = fs.list(path) else {
+        e.app
+            .protected_reason
+            .get_or_insert("目录内容无法核实".into());
+        return vec![];
     };
+    let mut result = vec![];
     let mut bytes = 0u64;
-    let mut complete = true;
     for file in files {
         let lower = norm(&file);
-        if lower.ends_with(".vhdx") || lower.ends_with(".sys") || lower.contains(r"\lxss\") {
+        if !below(&lower, &norm(path)) || !crate::clean::rules::valid(lower.as_str()) {
+            continue;
+        }
+        if is_wsl(&lower) || lower.ends_with(".sys") {
             if !lower.ends_with(".sys") {
-                e.app.wsl = WslClassification::DistroData;
+                e.app.wsl = WslClassification::DistroData
             }
             e.app.protected_reason = Some("包含虚拟磁盘、发行版数据或驱动，禁止清理".into());
         }
-        if let Ok(m) = fs.metrics(&file) {
-            bytes = bytes.saturating_add(m.logical_bytes);
-            size.is_cloud_placeholder |= m.is_cloud_placeholder;
-            size.is_reparse_point |= m.is_reparse_point;
-        } else {
-            complete = false;
+        if file.ends_with('\\') {
+            continue;
         }
+        let Ok(mut m) = fs.metrics(&file) else {
+            e.app
+                .protected_reason
+                .get_or_insert("无法完整核实安装目录".into());
+            continue;
+        };
+        bytes = bytes.saturating_add(m.logical_bytes);
+        m.reclaimable_bytes = 0;
+        result.push((file, m));
     }
-    size.logical_bytes = size.logical_bytes.max(bytes);
-    complete.then_some(size)
+    if e.app.size.logical_bytes == 0
+        && e.app
+            .install_location
+            .as_ref()
+            .is_some_and(|r| norm(r) == norm(path))
+    {
+        e.app.size.logical_bytes = bytes;
+    }
+    result
+}
+
+const UNKNOWN: &str = "归属未确认，仅按名称或路径发现";
+const CONFIRMED: &str = "归属确认到此应用";
+
+fn action_reason(e: &Entry, guard: &Protection<'_>, roots: &Folders) -> Option<&'static str> {
+    if e.app.requires_admin {
+        return Some("需管理员，请在 Windows 已安装的应用处理");
+    }
+    if !e.user_msi
+        || e.app.source != AppInstallSource::Msi
+        || e.code.is_empty()
+        || e.status != "msi"
+        || e.sources.len() != 1
+    {
+        return Some(
+            "未核实唯一当前用户 MSI 或缺少已审核的厂商模板，请在 Windows 已安装的应用处理",
+        );
+    }
+    let dir = e
+        .app
+        .install_location
+        .as_deref()
+        .unwrap_or_default()
+        .trim_end_matches('\\');
+    if !["LocalAppData", "RoamingAppData"]
+        .iter()
+        .filter_map(|k| roots.get(*k))
+        .any(|r| below(&norm(dir), &norm(r)))
+        || !inspectable(&norm(dir), roots)
+    {
+        return Some("当前用户安装范围未核实");
+    }
+    if let Err(reason) = guard.check(dir, true) {
+        return Some(reason);
+    }
+    if guard.policy.mode != WriteMode::FullWriteUser
+        || !guard
+            .policy
+            .allowed_actions
+            .contains(&ActionKind::UninstallInteractive)
+    {
+        return Some("当前模式或版本不支持交互卸载，请在 Windows 已安装的应用处理");
+    }
+    None
 }
 
 pub(super) fn evaluate(
     entries: &mut [Entry],
     roots: &Folders,
-    fs: &dyn VirtualFs,
-    reg: &dyn VirtualRegistry,
+    input: &ScanFs<'_>,
+    guard: &Protection<'_>,
     generation: ScanGeneration,
-) -> Vec<UninstallLeftover> {
-    let dirs = data_dirs(reg, fs, roots);
-    let mut names = HashMap::new();
-    for entry in entries.iter() {
-        *names.entry(norm(&entry.app.name)).or_insert(0usize) += 1;
-    }
+) -> (Vec<UninstallLeftover>, HashMap<CandidateId, FileProof>) {
+    let mut residuals = HashMap::new();
+    let dirs = data_dirs(input.registry, input.fs, roots);
     let mut result = vec![];
-    let locations: Vec<_> = entries
-        .iter()
-        .map(|e| e.app.install_location.as_deref().map(norm))
-        .collect();
     for (i, e) in entries.iter_mut().enumerate() {
-        e.app.id = CandidateId(format!("app:{}:{i}", generation.0));
         let name = norm(&e.app.name);
-        let registered = matches!(
-            e.app.source,
-            AppInstallSource::Msi | AppInstallSource::Win32Registry
-        );
-        let normal = registered && matches!(e.status.as_str(), "verified" | "msi");
-        let mut paths = vec![];
-        if let Some(dir) = &e.app.install_location {
-            paths.push(
-                dir.trim()
-                    .trim_matches('"')
-                    .trim_end_matches('\\')
-                    .to_owned(),
-            );
+        let mut paths = Vec::new();
+        if let Some(dir) = e.app.install_location.as_deref() {
+            paths.push(dir.trim_end_matches('\\').to_owned())
         }
-        if registered && name.chars().count() >= 3 {
+        if !e.sources.is_empty() && name.chars().count() >= 3 {
             for dir in &dirs {
-                let lower = norm(dir);
-                if lower
+                if norm(dir)
                     .rsplit('\\')
                     .next()
                     .is_some_and(|leaf| leaf.contains(&name))
-                    && !paths.iter().any(|p| norm(p) == lower)
+                    && !paths.iter().any(|p| norm(p) == norm(dir))
                 {
-                    paths.push(dir.clone());
+                    paths.push(dir.clone())
                 }
             }
         }
-        if normal {
-            paths.insert(0, String::new());
-        }
-        if paths.is_empty() {
-            paths.push(String::new());
-        }
-        let mut scored = vec![];
-        for path in paths {
-            let lower = norm(&path);
-            let allowed = inspectable(&lower, roots);
-            let exclusive = allowed
-                && names[&name] == 1
-                && lower.rsplit('\\').next() == Some(&name)
-                && !locations.iter().enumerate().any(|(j, d)| {
-                    i != j
-                        && d.as_ref()
-                            .is_some_and(|d| below(d, &lower) || below(&lower, d))
-                });
-            let metrics = if allowed && e.app.protected_reason.is_none() {
-                inspect(&path, fs, e)
-            } else {
-                None
-            };
-            if lower.contains(".vhdx") || lower.contains(r"\lxss\") {
-                e.app.protected_reason = Some("虚拟磁盘或发行版数据，禁止清理".into());
-                e.app.wsl = WslClassification::DistroData;
-            }
-            let mut evidence = vec![];
-            if registered {
-                evidence.push("有安装登记".into());
-            }
-            if exclusive {
-                evidence.push("专属目录与产品名完全一致".into());
-            }
-            let identity = if !e.code.is_empty() {
-                evidence.push(format!("产品码 {}", e.code));
-                true
-            } else if let Some(p) = e.app.publisher.as_deref().filter(|s| !s.trim().is_empty()) {
-                evidence.push(format!("发布商 {p}"));
-                true
-            } else {
-                false
-            };
-            let strong = registered
-                && exclusive
-                && identity
-                && metrics
-                    .as_ref()
-                    .is_some_and(|m| !m.is_cloud_placeholder && !m.is_reparse_point);
-            let size = metrics.unwrap_or_default();
-            if e.app.size.logical_bytes == 0 && locations[i].as_deref() == Some(&lower) {
-                e.app.size.logical_bytes = size.logical_bytes;
-            }
-            evidence.push(
-                if strong {
-                    "高置信，多项证据一致"
-                } else {
-                    "低置信，仅作线索"
+        let mut files = vec![];
+        if e.app.wsl == WslClassification::None && !guard.wsl.incomplete {
+            for path in paths {
+                if inspectable(&norm(&path), roots) && !guard.wsl.associated(&path) {
+                    let installed = e
+                        .app
+                        .install_location
+                        .as_ref()
+                        .is_some_and(|root| norm(root) == norm(&path));
+                    let observed = inspect(&path, input.fs, e);
+                    // Installed program files do not become leftovers just because they were listed.
+                    if !installed || e.status == "missing" {
+                        files.extend(observed);
+                    }
                 }
-                .into(),
-            );
-            scored.push((path, size, evidence, strong));
+            }
         }
-        for (j, (path, size, mut evidence, strong)) in scored.into_iter().enumerate() {
-            let app = &e.app;
+        if e.app.protected_reason.is_none() {
+            e.app.protected_reason = action_reason(e, guard, roots).map(str::to_owned)
+        }
+        let app = &mut e.app;
+        app.id = CandidateId(format!("app:{}:{i}", generation.0));
+        let mut c = CandidateItem::new(
+            app.id.clone(),
+            ModuleKind::Uninstall,
+            format!("交互卸载 {}", app.name),
+        );
+        c.rule_version = "uninstall/v1".into();
+        c.display_path = app.install_location.clone().unwrap_or_default();
+        c.requires_admin = app.requires_admin;
+        c.protected_reason = app.protected_reason.clone();
+        c.evidence = vec![
+            format!(
+                "识别依据：{:?}，合并前 {} 条登记",
+                app.source,
+                e.sources.len()
+            ),
+            if app.requires_admin {
+                "机器范围".into()
+            } else if e.user_msi {
+                "当前用户非托管 MSI".into()
+            } else {
+                "当前用户归属未核实".into()
+            },
+            "卸载本身不能通过隔离仓撤销".into(),
+        ];
+        if let Some(reason) = &c.protected_reason {
+            c.evidence.push(format!("限制原因：{reason}"));
+            c.evidence
+                .push("可做的事：在 Windows 已安装的应用中核对".into());
+        } else {
+            c.risk = RiskLevel::Medium;
+            c.reversibility = Reversibility::InteractiveUninstaller
+        }
+        result.push(UninstallLeftover {
+            app_id: app.id.clone(),
+            candidate: c,
+        });
+        for (j, (path, size)) in files.into_iter().enumerate() {
             let mut c = CandidateItem::new(
-                CandidateId(format!("{}:{j}", app.id.0)),
+                CandidateId(format!("residual:{}:{i}:{j}", generation.0)),
                 ModuleKind::Uninstall,
                 app.name.clone(),
             );
+            c.rule_version = "uninstall/v1/residual-file".into();
+            let reason = guard.reason(&path);
+            if reason.is_none()
+                && !app.requires_admin
+                && !size.is_cloud_placeholder
+                && !size.is_reparse_point
+                && let Ok(p) = guard.check(&path, false)
+                && p.logical_bytes == size.logical_bytes
+                && p.link_count == 1
+            {
+                residuals.insert(c.id.clone(), p);
+            }
             c.display_path = path;
             c.size = size;
             c.requires_admin = app.requires_admin;
-            c.rule_version = "uninstall-1".into();
-            c.protected_reason = app.protected_reason.clone();
-            if c.protected_reason.is_none() {
-                c.risk = RiskLevel::Low;
-                match e.status.as_str() {
-                    "missing" if strong => {
-                        c.risk = RiskLevel::High;
-                        c.reversibility = Reversibility::Quarantine;
-                        evidence.push("原卸载器缺失，仅允许高风险隔离".into());
-                    }
-                    "verified" | "msi" if normal && j == 0 => {
-                        evidence.clear();
-                        c.display_name = format!("交互卸载 {}", app.name);
-                        c.display_path = app.install_location.clone().unwrap_or_default();
-                        evidence.push(if e.status == "msi" {
-                            "MSI 产品码已识别".into()
-                        } else {
-                            format!("本地卸载文件已验证 {}", e.exe)
-                        });
-                        c.risk = RiskLevel::Medium;
-                        c.reversibility = Reversibility::InteractiveUninstaller;
-                    }
-                    _ => {}
-                }
-            }
-            c.evidence = evidence;
+            c.protected_reason = Some(reason.unwrap_or(UNKNOWN).into());
+            c.evidence = vec![
+                UNKNOWN.into(),
+                "限制原因：缺少卸载前文件身份和排他归属证据".into(),
+                "可做的事：仅查看，不能隔离目录或同名文件".into(),
+            ];
             result.push(UninstallLeftover {
                 app_id: app.id.clone(),
                 candidate: c,
             });
         }
     }
-    result
+    (result, residuals)
+}
+
+/// A subsequent scan can establish ownership only with a trusted pre-uninstall
+/// inventory and a fresh, exclusive file match. Ownership alone never enables removal.
+pub fn confirm_owner(
+    item: &mut UninstallLeftover,
+    app_id: &CandidateId,
+    prior: &FileProof,
+    catalog: &HashMap<CandidateId, FileProof>,
+    exclusive: bool,
+) -> bool {
+    let c = &mut item.candidate;
+    let Some(current) = catalog.get(&c.id) else {
+        return false;
+    };
+    if item.app_id != *app_id
+        || c.rule_version != "uninstall/v1/residual-file"
+        || !exclusive
+        || prior != current
+        || current.file_id == [0; 16]
+        || current.volume_guid.is_empty()
+        || current.volume_serial == 0
+        || current.link_count != 1
+        || current.attributes & (0x10 | 0x400 | 0x1000 | 0x40000 | 0x400000) != 0
+        || current.logical_bytes != c.size.logical_bytes
+        || c.protected_reason.as_deref() != Some(UNKNOWN)
+    {
+        return false;
+    }
+    c.evidence = vec![
+        CONFIRMED.into(),
+        "限制原因：尚需确认文件可再生并通过保护复验".into(),
+        "可做的事：仅查看".into(),
+    ];
+    c.protected_reason = Some("可再生性未确认，仅供查看".into());
+    true
 }
