@@ -75,9 +75,9 @@ pub(super) fn validate_link(path: &std::path::Path, f: &FileProof) -> Result<()>
     validate_target(&path, f)
 }
 
-// Both callers hold pin(f, false). Only open spellings of the pinned path,
+// Callers hold pin(f, false). Only open spellings of the pinned path,
 // never an arbitrary path supplied by a link (e.g. a UNC share or ADS).
-fn validate_target(path: &str, f: &FileProof) -> Result<()> {
+pub(super) fn validate_target(path: &str, f: &FileProof) -> Result<()> {
     let expected = text(&f.final_path)?;
     if !path.eq_ignore_ascii_case(expected) {
         let mut short = vec![0u16; 32768];

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[path = "../../../task-policy/mod.rs"]
+mod policy;
 use super::*;
 use crate::{Error, Request, Result, permit::SessionPermit, reveal::*, store::native::*};
 use kleno_domain::*;
@@ -20,57 +22,23 @@ pub(super) fn folder() -> Result<ITaskFolder> {
     }
 }
 fn get(path: &str) -> Result<IRegisteredTask> {
-    if !path.starts_with('\\')
-        || path.contains(['\0', '/'])
-        || path.to_lowercase().starts_with("\\microsoft\\")
-        || path[1..]
-            .split('\\')
-            .any(|s| s.is_empty() || s == ".." || s == ".")
-    {
+    if !policy::valid_path(path) {
         return Err(Error::Denied);
     }
     // SAFETY: local folder and BSTR are live until GetTask returns.
     unsafe { Ok(folder()?.GetTask(&BSTR::from(path))?) }
 }
-fn current_user(user: &BSTR, sid: &str) -> Result<bool> {
-    use windows::{
-        Win32::Security::*,
-        core::{HSTRING, PWSTR},
-    };
-    let name = user.to_string();
-    if name == sid {
-        return Ok(true);
-    }
-    if name.is_empty() || name.contains('\0') || name.starts_with("S-") {
-        return Ok(false);
-    }
-    let mut buf = [0usize; 16];
-    let mut size = size_of_val(&buf) as u32;
-    let mut domain = [0u16; 256];
-    let mut n = domain.len() as u32;
-    let mut kind = SID_NAME_USE::default();
-    // SAFETY: aligned SID and domain buffers live through the local lookup, sizes checked by Win32.
-    unsafe {
-        LookupAccountNameW(
-            None,
-            &HSTRING::from(name),
-            PSID(buf.as_mut_ptr().cast()),
-            &mut size,
-            PWSTR(domain.as_mut_ptr()),
-            &mut n,
-            &mut kind,
-        )?;
-    }
-    Ok(kind == SidTypeUser
-        && buf
-            .iter()
-            .flat_map(|w| w.to_ne_bytes())
-            .take(size as usize)
-            .eq(crate::elevated_gate::account()?.0))
-}
 fn inspect(path: &str, f: &FileProof) -> Result<(Value, bool)> {
+    inspect_staged(path, f, &mut "inspect")
+}
+
+fn inspect_staged(path: &str, f: &FileProof, stage: &mut &'static str) -> Result<(Value, bool)> {
+    *stage = "proof_open";
     let task = get(path)?;
     let sid = sid_string()?;
+    let user = policy::User::new(&sid).ok_or(Error::Denied)?;
+    let decode = |s: &BSTR| String::from_utf16(s.as_wide()).map_err(|_| Error::Denied);
+    *stage = "proof_meta";
     let mut principal = BSTR::new();
     let mut who = BSTR::new();
     let mut exe = BSTR::new();
@@ -89,14 +57,18 @@ fn inspect(path: &str, f: &FileProof) -> Result<(Value, bool)> {
         p.RunLevel(&mut level)?;
         p.LogonType(&mut logon)?;
         d.Settings()?.Hidden(&mut hidden)?;
-        if task.Path()? != path
+        if !decode(&task.Path()?)?.eq_ignore_ascii_case(path)
             || level != TASK_RUNLEVEL_LUA
             || logon != TASK_LOGON_INTERACTIVE_TOKEN
-            || hidden != VARIANT_FALSE
-            || !current_user(&principal, &sid)?
+            || hidden.as_bool()
         {
             return Err(Error::Denied);
         }
+        *stage = "proof_principal";
+        if !user.matches(&decode(&principal)?) {
+            return Err(Error::Denied);
+        }
+        *stage = "proof_trigger";
         let triggers = d.Triggers()?;
         triggers.Count(&mut count)?;
         if count != 1 {
@@ -105,51 +77,40 @@ fn inspect(path: &str, f: &FileProof) -> Result<(Value, bool)> {
         let trigger = triggers.get_Item(1)?;
         trigger.Enabled(&mut enabled)?;
         trigger.cast::<ILogonTrigger>()?.UserId(&mut who)?;
+        if !enabled.as_bool() || !user.matches(&decode(&who)?) {
+            return Err(Error::Denied);
+        }
+        *stage = "proof_action";
         let actions = d.Actions()?;
         actions.Count(&mut count)?;
-        if count != 1 || enabled != VARIANT_TRUE || !current_user(&who, &sid)? {
+        if count != 1 {
             return Err(Error::Denied);
         }
         let action = actions.get_Item(1)?.cast::<IExecAction>()?;
         action.Path(&mut exe)?;
         action.Arguments(&mut args)?;
         action.WorkingDirectory(&mut dir)?;
-        let acl = task.GetSecurityDescriptor(5)?.to_string();
-        if exe != text(&f.final_path)?
-            || !args.is_empty()
-            || !dir.is_empty()
-            || !acl.starts_with(&format!("O:{sid}D:"))
-            || !acl.contains("(A;")
-            || acl.split('(').skip(1).any(|a| !a.starts_with("A;"))
-            || acl.split("(A;").skip(1).any(|ace| {
-                let trustee = ace
-                    .split(')')
-                    .next()
-                    .unwrap_or_default()
-                    .rsplit(';')
-                    .next()
-                    .unwrap_or_default();
-                trustee != sid && trustee != "SY" && trustee != "BA"
-            })
-        {
+        let exe = decode(&exe)?;
+        let expected = text(&f.final_path)?;
+        if !exe.eq_ignore_ascii_case(expected) || !args.is_empty() || !dir.is_empty() {
             return Err(Error::Denied);
         }
-        let xml = task.Xml()?.to_string();
-        let (head, rest) = xml.split_once("<Settings>").ok_or(Error::Denied)?;
-        let (settings, tail) = rest.split_once("</Settings>").ok_or(Error::Denied)?;
-        let normalized = settings
-            .lines()
-            .filter(|s| {
-                !matches!(
-                    s.trim(),
-                    "<Enabled>false</Enabled>" | "<Enabled>true</Enabled>"
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        // A case-sensitive directory can contain two distinct files with these spellings.
+        if exe != expected {
+            link::validate_target(&exe, f)?;
+        }
+        *stage = "proof_acl";
+        let acl = decode(&task.GetSecurityDescriptor(5)?)?;
+        if let Err(reason) = user.verify_acl(path, &acl) {
+            *stage = reason;
+            return Err(Error::Denied);
+        }
+        *stage = "proof_xml";
+        let definition = policy::definition(&decode(&task.Xml()?)?).ok_or(Error::Denied)?;
+        *stage = "proof_state";
         Ok((
-            json!({"path":path,"acl":acl,"definition":[head,normalized,tail]}),
-            task.Enabled()? == VARIANT_TRUE,
+            json!({"path":path,"acl":acl,"definition":definition}),
+            task.Enabled()?.as_bool(),
         ))
     }
 }
@@ -160,8 +121,13 @@ fn set(path: &str, value: bool) -> Result<()> {
     Ok(())
 }
 pub fn proof(path: &str, f: &FileProof) -> Result<Value> {
+    proof_staged(path, f, &mut "proof")
+}
+pub(super) fn proof_staged(path: &str, f: &FileProof, stage: &mut &'static str) -> Result<Value> {
+    *stage = "proof_pin";
+    let _pins = pin(f, false)?;
     let _apt = Apartment::new()?;
-    let (v, on) = inspect(path, f)?;
+    let (v, on) = inspect_staged(path, f, stage)?;
     if !on {
         return Err(Error::Conflict);
     }
@@ -169,6 +135,7 @@ pub fn proof(path: &str, f: &FileProof) -> Result<Value> {
 }
 pub(super) fn disabled(before: &Value, f: &FileProof) -> Result<String> {
     let path = before["path"].as_str().ok_or(Error::Conflict)?;
+    let _pins = pin(f, false)?;
     let _apt = Apartment::new()?;
     if inspect(path, f)? != (before.clone(), false) {
         return Err(Error::Conflict);

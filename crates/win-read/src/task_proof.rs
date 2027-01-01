@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[path = "../../task-policy/mod.rs"]
+mod policy;
 use super::{Rows, current_sid, native::Apartment};
 use std::io;
 use windows::{
@@ -26,22 +28,7 @@ pub struct TaskProof {
 }
 
 fn digest(xml: &str) -> Option<[u8; 32]> {
-    // Only the task Settings flag may change. Never strip a trigger's Enabled.
-    let (before, settings) = xml.split_once("<Settings>")?;
-    let (settings, after) = settings.split_once("</Settings>")?;
-    if after.contains("<Settings>")
-        || settings.matches("<Enabled>").count() > 1
-        || xml.contains("<!--")
-        || xml.contains("<![CDATA[")
-    {
-        return None;
-    }
-    let settings = settings
-        .replace("<Enabled>true</Enabled>", "")
-        .replace("<Enabled>false</Enabled>", "");
-    if settings.contains("<Enabled>") {
-        return None;
-    }
+    let [before, settings, after] = policy::definition(xml)?;
     let normalized = format!("{before}<Settings>{settings}</Settings>{after}");
     let mut hash = [0; 32];
     // SAFETY: The system SHA-256 pseudo-handle borrows input and exact-size output synchronously.
@@ -58,46 +45,21 @@ fn digest(xml: &str) -> Option<[u8; 32]> {
     Some(hash)
 }
 
-fn owned(sddl: &str, sid: &str) -> bool {
-    let Some(dacl) = sddl.strip_prefix(&format!("O:{sid}D:")) else {
-        return false;
-    };
-    let Some((flags, aces)) = dacl.split_once('(') else {
-        return false;
-    };
-    if flags.contains("NO_ACCESS_CONTROL") || !aces.ends_with(')') {
-        return false;
-    }
-    let mut owner = false;
-    for ace in aces[..aces.len() - 1].split(")(") {
-        let parts: Vec<_> = ace.split(';').collect();
-        let ["A", flags, rights, "", "", who] = parts.as_slice() else {
-            return false;
-        };
-        if *who == sid {
-            owner |= !flags.contains("IO") && matches!(*rights, "FA" | "GA" | "0x1f01ff");
-        } else if !matches!(*who, "SY" | "BA") {
-            return false;
-        }
-    }
-    owner
-}
-
 impl TaskProof {
     pub fn is_user_logon(&self, sid: &str) -> bool {
-        sid.starts_with("S-1-5-21-")
-            && self.path.starts_with('\\')
-            && !self.path.starts_with(r"\\")
-            && !self.path.to_lowercase().starts_with(r"\microsoft\")
+        let Some(user) = policy::User::new(sid) else {
+            return false;
+        };
+        policy::valid_path(&self.path)
             && self.enabled.is_some()
             && !self.hidden
-            && self.principal == sid
+            && user.matches(&self.principal)
             && self.run_level == TASK_RUNLEVEL_LUA.0
             && self.logon_type == TASK_LOGON_INTERACTIVE_TOKEN.0
-            && matches!(self.triggers.as_slice(),[(kind,user,true)] if *kind==TASK_TRIGGER_LOGON.0 && user==sid)
+            && matches!(self.triggers.as_slice(),[(kind,who,true)] if *kind==TASK_TRIGGER_LOGON.0 && user.matches(who))
             && matches!(self.actions.as_slice(),[(kind,path,args,dir)] if *kind==TASK_ACTION_EXEC.0 && !path.is_empty() && args.is_empty() && (dir.is_empty()||path.rsplit_once('\\').is_some_and(|(p,_)|p.eq_ignore_ascii_case(dir))))
             && self.digest.is_some()
-            && owned(&self.owner_dacl, sid)
+            && user.verify_acl(&self.path, &self.owner_dacl).is_ok()
     }
 }
 
@@ -260,7 +222,11 @@ mod tests {
         p.actions.push(p.actions[0].clone());
         assert!(!p.is_user_logon(sid));
         p.actions.pop();
-        p.owner_dacl.push_str("(A;;FA;;;WD)");
+        p.owner_dacl = format!("O:SYG:BAD:(A;;GRGW;;;{sid})(A;ID;FR;;;AU)(A;ID;FX;;;LS)");
+        assert!(p.is_user_logon(sid));
+        p.owner_dacl.push_str("(A;ID;FW;;;AU)");
+        assert!(!p.is_user_logon(sid));
+        p.owner_dacl = format!("O:{sid}D:(A;;FA;;;{sid})(A;ID;FR;;;WD)");
         assert!(!p.is_user_logon(sid));
     }
 }

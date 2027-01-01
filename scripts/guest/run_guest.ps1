@@ -62,7 +62,7 @@ try {
     $result=@(Get-Content -LiteralPath $report -Encoding utf8)
     # The guest controls this file. Only emit fixed diagnostics and parent-owned test names.
     foreach ($line in $result) {
-        if ($line -cmatch '^stage=(sandbox|runkey|runbackup|rundisable|runverify|runrestore|linkvault|linkfolder|linksave|linkproof|linkacl|linktarget|linkdisable|linkverify|linkcollision|linkrestore|linkbytes|register|taskbackup|proof|disable|drift|restore|profile|stores|audit|settings|preferences|corrupt) HRESULT=0x[0-9A-F]{8}$' -or
+        if ($line -cmatch '^stage=(sandbox|runkey|runbackup|rundisable|runverify|runrestore|linkvault|linkfolder|linksave|linkproof|linkacl|linktarget|linkdisable|linkverify|linkcollision|linkrestore|linkbytes|register|taskbackup|proof(?:_(?:pin|open|meta|principal|trigger|action|acl(?:_(?:parse|owner|empty|ace|access|trustee|user))?|xml|state))?|disable|drift|restore|profile|stores|audit|settings|preferences|corrupt) HRESULT=0x[0-9A-F]{8}$' -or
             $line -cmatch '^fail_stage=(identity|profile|registry|dpapi|scratch|manifest|tests|done) rc=[0-9]{1,3}$' -or
             $line -cmatch '^loaded=[0-9]{1,10}$') { Write-Output $line }
         if ($line -cmatch '^fail_case=([1-6]) rc=-?[0-9]{1,10} matched=[0-9]{1,10} summaries=[0-9]{1,10}$') {

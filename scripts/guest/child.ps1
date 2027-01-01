@@ -52,7 +52,7 @@ try {
         $lines=@(& "$PSScriptRoot/executor.exe" --ignored --exact $case --test-threads=1 --format pretty --color never 2>&1)
         $code=$LASTEXITCODE
         foreach ($line in $lines) {
-            if ("$line" -cmatch '\bstage=(sandbox|runkey|runbackup|rundisable|runverify|runrestore|linkvault|linkfolder|linksave|linkproof|linkacl|linktarget|linkdisable|linkverify|linkcollision|linkrestore|linkbytes|register|taskbackup|proof|disable|drift|restore|profile|stores|audit|settings|preferences|corrupt) HRESULT=0x[0-9A-F]{8}\b') {
+            if ("$line" -cmatch '\bstage=(sandbox|runkey|runbackup|rundisable|runverify|runrestore|linkvault|linkfolder|linksave|linkproof|linkacl|linktarget|linkdisable|linkverify|linkcollision|linkrestore|linkbytes|register|taskbackup|proof(?:_(?:pin|open|meta|principal|trigger|action|acl(?:_(?:parse|owner|empty|ace|access|trustee|user))?|xml|state))?|disable|drift|restore|profile|stores|audit|settings|preferences|corrupt) HRESULT=0x[0-9A-F]{8}\b') {
                 Add-Content -LiteralPath $report $Matches[0]
             }
         }

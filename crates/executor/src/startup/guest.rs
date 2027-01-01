@@ -164,7 +164,7 @@ fn task_case(stage: &mut &'static str) -> Result<()> {
     let a = ActionKind::StartupTaskToggle;
     let b = Backups::initialize(&permit(a)?, Some(&root))?;
     *stage = "proof";
-    let expected = task::proof(&path, &f)?;
+    let expected = task::proof_staged(&path, &f, stage)?;
     *stage = "disable";
     let id = request(a, "startup/v1/task", &target, |req| {
         task::disable(req, &b, &path, &f, &expected)
