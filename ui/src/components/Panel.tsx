@@ -13,12 +13,9 @@ export function Panel({ title, onClose, children, drawer = false }: PanelProps &
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
-  return <dialog ref={ref} aria-label={title} onClose={onClose}
-    className={drawer ? "ml-auto h-full max-h-full w-96 p-6" : "m-auto w-2xl rounded-2xl p-6"}>
-    <div className="mb-5 flex items-center justify-between">
-      <h2 className="text-xl font-semibold">{title}</h2>
-      <button className="action" aria-label="关闭" onClick={() => ref.current?.close()}><X size={18} /></button>
-    </div>
+  return <dialog ref={ref} aria-label={title} onClose={onClose} className={drawer ? "drawer" : ""}>
+    <div className="row"><h2>{title}</h2><div className="spacer" />
+      <button aria-label="关闭" onClick={() => ref.current?.close()}><X /></button></div>
     {children}
   </dialog>
 }
