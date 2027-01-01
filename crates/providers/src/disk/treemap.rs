@@ -41,6 +41,7 @@ pub(super) fn layout(
             add(&mut size, &nodes[i].size);
         }
         nodes.push(DiskNode {
+            can_reveal: false,
             id: bucket,
             parent_id: Some(root),
             name: "其他".into(),

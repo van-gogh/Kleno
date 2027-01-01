@@ -26,4 +26,18 @@ Include the tag or commit, package format, Windows build, privilege level, expec
 
 Scans may be incomplete due to access restrictions, depth and entry limits, or concurrent changes. Reclaimable bytes are estimates. Browser samples exercise no Windows APIs. Installer and runtime storage are separate from the read-only maintenance policy.
 
-The executor's production acceptance lock stays closed even with `full-write`. Local tests use memory doubles. Ignored native tests require a dedicated [GitHub-hosted Windows job](.github/workflows/ci.yml), explicit opt-in and disposable scratch space. Only this job may exercise synthetic NTFS data and a fresh `HKCU\Software\KlenoCiSandbox-*` key. Its result alone does not authorize a writable release.
+The executor's production acceptance lock stays closed even with `full-write`. Local tests use memory doubles. Passing a guest test alone never authorizes a writable release. Only actions reviewed against passing positive and negative tests on the release commit may enter the production allowlist.
+
+### Disposable guest exception
+
+Only the explicit opt-in [GitHub Actions guest job](.github/workflows/ci.yml) on a disposable GitHub-hosted `windows-latest` VM may run ignored native tests. Never enable this exception locally, on self-hosted runners or through environment flags alone. Retain runner, job, opt-in and scratch-root checks. Use read-only checkout permissions and no release secrets.
+
+The administrator parent may prepare the sandbox and temporary account and verify elevated rejection before WebView2. Run maintenance cases in a fresh non-administrator standard-user process with its dedicated profile loaded. Verify a distinct SID, non-elevated token, integrity, actual HKCU mapping and user DPAPI before proceeding. Use ephemeral credentials only in memory. Run each expected case with `--ignored --exact --test-threads=1`, and fail on missing or skipped cases.
+
+Allow only manifest-listed synthetic resources bound to this run and user.
+
+- Private Kleno test settings, vaults, backups and audit files under that profile, a unique NTFS subdirectory under its LocalAppData Temp, isolated runner scratch fixtures and a fresh `HKCU\Software\KlenoCiSandbox-*` key.
+- One uniquely named inert value under that user's `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` and one unique inert `.lnk` directly in that user's Startup folder. Never trigger login or launch either target.
+- One unique test namespace containing only the user's low-privilege single-logon synthetic task. Never run the task or alter another definition.
+
+Stop on collisions, ownership or identity changes, unexpected privileges or sentinel changes. Clean up only unchanged individual objects proven to belong to the run. Leave uncertain objects for VM disposal. No recursive cleanup, host writes, system maintenance, real user data, other profiles, existing startup entries, production applications or changes to the checkout and test binaries by the child. Retain only redacted case names, counts, result codes, platform and commit evidence. Never upload raw fixtures, registry data, backups, command lines, tokens or credentials.

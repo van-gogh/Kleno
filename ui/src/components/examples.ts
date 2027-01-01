@@ -64,11 +64,12 @@ export function startupExample(): StartupScanSnapshot {
   const items: StartupScanSnapshot["items"] = ["云盘同步","更新助手","便签","系统维护","邮件"].map((name,i) => ({
     name, id:"start"+i, source:(["hkcuRun","hklmRun","startupFolder","scheduledTask","storeTask"] as const)[i],
     enabled:i!==2, publisher:"Demo", displayCommand:"C:\\Demo\\" + name + ".exe", requiresAdmin:i===1,
+    controlState:"unknown", backupId:null, canToggle:false,
     protectedReason:i===3 ? "系统维护任务受保护" : null,
   }))
   return { generation:0, items, suggestions:[
-    { id:"start0",title:"按需启动云盘",description:"减少登录时的网络与磁盘活动",risk:"medium",evidence:["同步将延后"] },
-    { id:"cache",title:"检查应用缓存",description:"回收临时文件占用",risk:"low",evidence:[] },
+    { id:"start0",targetIds:["start0"],title:"按需启动云盘",description:"减少登录时的网络与磁盘活动",risk:"medium",evidence:["同步将延后"] },
+    { id:"cache",targetIds:[],title:"检查应用缓存",description:"回收临时文件占用",risk:"low",evidence:[] },
   ] }
 }
 
@@ -82,7 +83,7 @@ export function diskExample(): DiskScanSnapshot {
       const name = folder+"-"+(i+1)+"."+extension
       const s = size((folder.length ** 2) * 8 / (i + 1))
       if (i%3) s.reclaimableBytes = 0
-      return { id:name, name, path:path+"\\"+name, parentId:folder, isDirectory:false, size:s }
+      return { id:name, name, path:path+"\\"+name, parentId:folder, isDirectory:false, canReveal:false, size:s }
     })
     const total = size(0)
     for (const f of files) {
@@ -90,7 +91,7 @@ export function diskExample(): DiskScanSnapshot {
       total.allocatedBytes += f.size.allocatedBytes
       total.reclaimableBytes += f.size.reclaimableBytes
     }
-    nodes.push({ name:folder, path, id:folder, isDirectory:true, parentId:null, size:total }, ...files)
+    nodes.push({ name:folder, path, id:folder, isDirectory:true, canReveal:false, parentId:null, size:total }, ...files)
   }
   return { generation:0,nodes,rects:[] }
 }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::{CandidateId, CandidateItem, RiskLevel, ScanGeneration, SizeMetrics};
+use crate::{
+    AllowedActionSet, CandidateId, CandidateItem, DEFAULT_TEMP_AGE_DAYS, RiskLevel, ScanGeneration,
+    SizeMetrics, StartupControlState, WriteMode,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -8,6 +11,20 @@ pub struct AppInfo {
     pub name: String,
     pub version: String,
     pub read_only: bool,
+    #[serde(default)]
+    pub mode: WriteMode,
+    #[serde(default)]
+    pub allowed_actions: AllowedActionSet,
+    #[serde(default)]
+    pub blocked_reasons: Vec<String>,
+    #[serde(default)]
+    pub policy_revision: u32,
+    #[serde(default = "default_temp_age")]
+    pub temp_age_days: u16,
+}
+
+fn default_temp_age() -> u16 {
+    DEFAULT_TEMP_AGE_DAYS
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +100,8 @@ pub struct DiskNode {
     pub name: String,
     pub path: String,
     pub is_directory: bool,
+    #[serde(default)]
+    pub can_reveal: bool,
     pub size: SizeMetrics,
 }
 
@@ -160,6 +179,12 @@ pub struct StartupItem {
     pub name: String,
     pub source: StartupSource,
     pub enabled: bool,
+    #[serde(default)]
+    pub control_state: StartupControlState,
+    #[serde(default)]
+    pub backup_id: Option<String>,
+    #[serde(default)]
+    pub can_toggle: bool,
     pub publisher: Option<String>,
     pub display_command: String,
     pub requires_admin: bool,
@@ -169,6 +194,8 @@ pub struct StartupItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OptimizeSuggestion {
+    #[serde(default)]
+    pub target_ids: Vec<CandidateId>,
     pub id: CandidateId,
     pub title: String,
     pub description: String,

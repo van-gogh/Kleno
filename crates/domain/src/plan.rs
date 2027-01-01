@@ -42,7 +42,7 @@ pub enum Reversibility {
     ReadOnly,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SizeMetrics {
     pub logical_bytes: u64,
@@ -53,7 +53,7 @@ pub struct SizeMetrics {
     pub is_reparse_point: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CandidateItem {
     pub id: CandidateId,
@@ -93,32 +93,47 @@ pub struct DraftPlan {
 ///     generation: ScanGeneration(1), version: PlanVersion(1), items: vec![],
 /// };
 /// ```
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfirmedPlan {
+    #[serde(skip)]
+    kind: ConfirmedKind,
     generation: ScanGeneration,
     version: PlanVersion,
     items: Vec<CandidateItem>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Copy)]
-#[serde(rename_all = "camelCase")]
-pub enum ExecutionOutcome {
-    Succeeded,
-    Skipped,
-    Failed,
-    Blocked,
-    Cancelled,
+#[derive(Debug)]
+enum ConfirmedKind {
+    Regular,
+    HighRisk,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExecutionResultItem {
-    pub id: CandidateId,
-    pub outcome: ExecutionOutcome,
-    pub message: String,
-    pub reclaimed_bytes: u64,
+// Only the backend's future verified history flow may mint these plans.
+macro_rules! history_plan {
+    ($name:ident) => {
+        #[doc = concat!("\n```compile_fail\nuse kleno_domain::*;\nlet _ = ", stringify!($name),
+            " { generation: ScanGeneration(1), version: PlanVersion(1), ids: vec![] };\n```")]
+        #[doc = concat!("\n```compile_fail\nlet _ = serde_json::from_str::<kleno_domain::",
+            stringify!($name), ">(\"{}\");\n```")]
+        #[derive(Debug)]
+        pub struct $name {
+            generation: ScanGeneration,
+            version: PlanVersion,
+            ids: Vec<CandidateId>,
+        }
+
+        impl $name {
+            pub fn generation(&self) -> ScanGeneration { self.generation }
+            pub fn version(&self) -> PlanVersion { self.version }
+            pub fn ids(&self) -> &[CandidateId] { &self.ids }
+        }
+    };
 }
+
+history_plan!(RestorePlan);
+history_plan!(PurgePlan);
+history_plan!(RollbackPlan);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -250,6 +265,10 @@ impl DraftPlan {
             }
         }
         Ok(ConfirmedPlan {
+            kind: match confirmation {
+                Confirmation::Regular(_) => ConfirmedKind::Regular,
+                Confirmation::HighRisk { .. } => ConfirmedKind::HighRisk,
+            },
             generation: self.generation,
             version: self.version,
             items: self.items,
@@ -258,6 +277,17 @@ impl DraftPlan {
 }
 
 impl ConfirmedPlan {
+    pub fn allows_item(&self, item: &CandidateItem) -> bool {
+        match self.kind {
+            ConfirmedKind::Regular => item.can_plan() && self.items.contains(item),
+            ConfirmedKind::HighRisk => {
+                item.risk == RiskLevel::High
+                    && item.eligible()
+                    && self.items.as_slice() == std::slice::from_ref(item)
+            }
+        }
+    }
+
     pub fn generation(&self) -> ScanGeneration {
         self.generation
     }

@@ -77,10 +77,61 @@ fn high_risk_requires_a_matching_second_confirmation_and_a_separate_plan() {
     let mut unselected = draft.clone();
     unselected.items[0].selected = false;
     assert!(unselected.confirm(second).is_err());
-    assert_eq!(
-        draft.confirm(second).unwrap().items()[0].risk,
-        RiskLevel::High
+    let plan = draft.confirm(second).unwrap();
+    assert!(plan.allows_item(&high));
+    let mut changed = high.clone();
+    changed.id = CandidateId("other".into());
+    assert!(!plan.allows_item(&changed));
+    changed = high.clone();
+    changed.display_path = "different".into();
+    assert!(!plan.allows_item(&changed));
+    changed.risk = RiskLevel::Low;
+    assert!(!plan.allows_item(&changed));
+}
+
+#[test]
+fn regular_authority_is_limited_to_frozen_members() {
+    let mut item = candidate();
+    item.selected = true;
+    item.reversibility = Reversibility::Quarantine;
+    for risk in [RiskLevel::Low, RiskLevel::Medium] {
+        item.risk = risk;
+        let draft = DraftPlan {
+            generation: ScanGeneration(1),
+            version: PlanVersion(2),
+            items: vec![item.clone()],
+        };
+        let plan = draft.confirm(PlanVersion(2)).unwrap();
+        assert!(plan.allows_item(&item));
+        let mut other = item.clone();
+        other.id = CandidateId("other".into());
+        assert!(!plan.allows_item(&other));
+        item.risk = RiskLevel::High;
+        assert!(!plan.allows_item(&item));
+    }
+}
+
+#[test]
+fn settings_defaults_are_explicit_and_patches_reject_paths() {
+    let mut value = to_value(SettingsV1::default()).unwrap();
+    assert_eq!(value["quarantine"]["limitMib"], 2048);
+    assert_eq!(value["scan"]["tempAgeDays"], 7);
+    value.as_object_mut().unwrap().remove("protection");
+    assert!(from_value::<SettingsV1>(value).is_err());
+    assert!(from_value::<SettingsPatch>(json!({"path": "x"})).is_err());
+    assert!(
+        from_value::<SettingsPatch>(json!({"addApps":[{"id":"i","generation":1,"path":"x"}]}))
+            .is_err()
     );
+    assert!(from_value::<RevealTarget>(json!({"source":"clean","generation":1,"id":"i"})).is_err());
+    assert_eq!(
+        to_value(ExecutionOutcome::Unverified).unwrap(),
+        "unverified"
+    );
+    let info =
+        from_value::<AppInfo>(json!({"name":"Kleno","version":"0","readOnly":true})).unwrap();
+    assert!(info.allowed_actions.is_empty());
+    assert_eq!(info.mode, WriteMode::ReadOnlyBuild);
 }
 
 #[test]

@@ -46,6 +46,11 @@ pub fn get_app_info() -> AppInfo {
         name: "Kleno".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         read_only: true,
+        mode: WriteMode::ReadOnlyBuild,
+        allowed_actions: Default::default(),
+        blocked_reasons: vec!["当前版本仅支持只读操作".into()],
+        policy_revision: 0,
+        temp_age_days: DEFAULT_TEMP_AGE_DAYS,
     }
 }
 

@@ -71,6 +71,7 @@ pub fn scan_root(
     let prefix = format!("{}\\", root.trim_end_matches('\\'));
     let nodes = &mut report.snapshot.nodes;
     nodes.push(DiskNode {
+        can_reveal: false,
         id: id(generation, 0),
         parent_id: None,
         name: root.clone(),
@@ -160,6 +161,7 @@ pub fn scan_root(
                         (!reparse && !size.is_cloud_placeholder).then_some(i),
                     );
                     nodes.push(DiskNode {
+                        can_reveal: false,
                         id: id(generation, i),
                         parent_id: Some(nodes[parent].id.clone()),
                         name: name.into(),

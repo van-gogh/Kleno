@@ -83,7 +83,7 @@ pub fn scan(
         generation,
         ..Default::default()
     };
-    let mut seen = HashMap::<String, String>::new();
+    let mut seen = HashMap::<String, (String, CandidateId)>::new();
     let mut add = |name: String,
                    source,
                    command: String,
@@ -92,6 +92,14 @@ pub fn scan(
                    locked: Option<&str>,
                    missing: bool| {
         let item = StartupItem {
+            control_state: match source {
+                ScheduledTask if enabled => StartupControlState::TaskEnabled,
+                ScheduledTask => StartupControlState::TaskDisabled,
+                StoreTask => StartupControlState::Unknown,
+                _ => StartupControlState::Configured,
+            },
+            backup_id: None,
+            can_toggle: false,
             id: CandidateId(format!("startup:{}:{}", generation.0, out.items.len())),
             protected_reason: locked
                 .or_else(|| reason(&name, &command, windows))
@@ -103,8 +111,9 @@ pub fn scan(
             enabled,
             publisher: None,
         };
-        let mut suggest = |title: &str, desc: &str, evidence| {
+        let mut suggest = |title: &str, desc: &str, evidence, target_ids| {
             out.suggestions.push(OptimizeSuggestion {
+                target_ids,
                 id: CandidateId(format!("opt:{}", item.id.0)),
                 title: title.into(),
                 description: desc.into(),
@@ -117,14 +126,16 @@ pub fn scan(
                 "孤立启动快捷方式",
                 "本地目标已不存在，确认软件已卸载后再处理。",
                 vec![item.name.clone(), item.display_command.clone()],
+                vec![item.id.clone()],
             );
         } else if enabled && controllable(&item) {
             let key = item.display_command.trim().to_lowercase();
-            if let Some(other) = seen.insert(key, item.name.clone()) {
+            if let Some((other, id)) = seen.insert(key, (item.name.clone(), item.id.clone())) {
                 suggest(
                     "重复的第三方自启",
                     "两项启动命令相同，确认后可保留一项。",
                     vec![other, item.name.clone()],
+                    vec![id, item.id.clone()],
                 );
             }
         }
@@ -212,6 +223,7 @@ pub fn scan(
     }
     out.suggestions.push(OptimizeSuggestion {
         id: CandidateId(format!("dns:{}", generation.0)),
+        target_ids: vec![],
         title: "按需刷新 DNS 缓存".into(),
         description: "仅在域名解析异常或地址变更后考虑刷新，本次扫描不会执行。".into(),
         risk: RiskLevel::Low,
