@@ -7,7 +7,3 @@ license.workspace = true
 
 [dependencies]
 kleno-domain.workspace = true
-thiserror.workspace = true
-
-[dev-dependencies]
-kleno-fixtures.workspace = true

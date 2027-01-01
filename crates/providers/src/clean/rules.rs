@@ -117,10 +117,7 @@ pub(super) fn classify(scope: Scope, root: &str, rel: &str) -> Option<Rule> {
                     return None;
                 }
                 ("browser", "浏览器纯缓存", Low)
-            } else if app == "code"
-                && parts.len() > 1
-                && matches!(parts[0], "code cache" | "gpucache")
-            {
+            } else if app == "code" && parts.len() > 1 && cache(parts[0]) {
                 ("editor", "VS Code 缓存", Low)
             } else if matches!(app, "cloudmusic" | "dingtalk" | "notion" | "orca") {
                 if sensitive(rel)

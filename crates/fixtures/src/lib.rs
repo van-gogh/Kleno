@@ -45,3 +45,27 @@ impl VirtualRegistry for InMemoryRegistry {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listing_respects_root_boundaries_and_missing_data_stays_off_host() {
+        let mut fs = InMemoryFs::default();
+        for path in [r"D:\cache\item", r"D:\cache-old\item"] {
+            fs.files.insert(path.into(), SizeMetrics::default());
+        }
+        assert_eq!(fs.list(r"D:\cache\").unwrap(), [r"D:\cache\item"]);
+        assert_eq!(
+            fs.metrics(r"D:\cache\missing").unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(
+            InMemoryRegistry::default()
+                .values("@apps")
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

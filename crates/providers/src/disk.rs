@@ -18,15 +18,22 @@ pub struct ScanReport {
 }
 
 pub fn scan(generation: ScanGeneration, fs: &dyn VirtualFs) -> DiskScanSnapshot {
+    scan_report(generation, fs).snapshot
+}
+
+pub fn scan_report(generation: ScanGeneration, fs: &dyn VirtualFs) -> ScanReport {
     if let Ok(profile) = std::env::var("USERPROFILE")
         && profile.as_bytes().get(1..3) == Some(b":\\")
         && profile.as_bytes()[0].is_ascii_alphabetic()
         && profile.trim_end_matches(['\\', '/']).len() > 2
     {
-        return scan_root(generation, fs, &profile, 20).snapshot;
+        return scan_root(generation, fs, &profile, 20);
     }
-    DiskScanSnapshot {
-        generation,
+    ScanReport {
+        snapshot: DiskScanSnapshot {
+            generation,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }

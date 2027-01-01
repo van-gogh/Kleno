@@ -177,10 +177,10 @@ fn apply(
         if s.path != from || s.identity != t.expected || s.links != 1 || s.cloud || s.reparse {
             return Err(Error::Conflict);
         }
-        if let Some(path) = &to {
-            if !fs.vacant(path)? {
-                return Err(Error::Conflict);
-            }
+        if let Some(path) = &to
+            && !fs.vacant(path)?
+        {
+            return Err(Error::Conflict);
         }
         Ok(())
     };

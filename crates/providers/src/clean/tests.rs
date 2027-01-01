@@ -116,3 +116,56 @@ fn rules_and_sentinels() {
         1
     );
 }
+
+#[test]
+fn known_folder_resolution_honors_redirects_and_missing_roots() {
+    let roots = known_roots(|name| match name {
+        "LocalAppData" => Ok(r"D:\Redirected".into()),
+        "Temp" => Ok(r"D:\Scratch".into()),
+        _ => Err(std::io::ErrorKind::NotFound.into()),
+    });
+    assert!(
+        roots
+            .iter()
+            .any(|(s, r)| *s == Temp
+                && std::path::Path::new(r) == std::path::Path::new(r"D:\Scratch"))
+    );
+    assert!(roots.iter().any(|(s, r)| *s == Uv
+        && std::path::Path::new(r) == std::path::Path::new(r"D:\Redirected").join(r"uv\cache")));
+    assert!(!roots.iter().any(|(s, _)| *s == Roaming));
+}
+
+#[test]
+fn explicit_roots_do_not_override_active_projects() {
+    let mut fs = InMemoryFs::default();
+    for file in [
+        r"nested\.git\HEAD",
+        r"nested\__pycache__\x.pyc",
+        r"repo\.git\",
+        r"repo\__pycache__\x.pyc",
+        r"local\.kleno-protect",
+        r"local\__pycache__\x.pyc",
+        r"HY_MES\__pycache__\x.pyc",
+        r"Bidsys\__pycache__\x.pyc",
+        r"Codex\__pycache__\x.pyc",
+        r"Orca\__pycache__\x.pyc",
+    ] {
+        fs.files.insert(
+            format!(r"D:\Projects\{file}"),
+            SizeMetrics::new(1, 4, 1, false, false),
+        );
+    }
+    let scan = scan_with(
+        ScanGeneration(1),
+        &fs,
+        &[(Project, r"D:\Projects".into())],
+        None,
+        |_| CandidateEvidence::default(),
+    );
+    assert_eq!(scan.candidates.len(), 7);
+    assert!(
+        scan.candidates
+            .iter()
+            .all(|c| !c.selected && !c.can_plan() && c.size.reclaimable_bytes == 0)
+    );
+}

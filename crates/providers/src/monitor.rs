@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use kleno_domain::{CandidateId, FileLockHolder, MonitorSnapshot, TelemetrySource};
+use kleno_domain::{MonitorSnapshot, TelemetrySource};
 
 pub fn snapshot(source: &dyn TelemetrySource) -> MonitorSnapshot {
     let mut snapshot = source.snapshot().unwrap_or_default();
@@ -14,11 +14,6 @@ pub fn snapshot(source: &dyn TelemetrySource) -> MonitorSnapshot {
             .drain(..snapshot.samples.len().saturating_sub(120));
     }
     snapshot
-}
-
-pub fn query_file_locks(_id: &CandidateId) -> Vec<FileLockHolder> {
-    // No backend candidate catalog is bound in readonly-host. Never parse an ID as a path.
-    Vec::new()
 }
 
 #[cfg(test)]
@@ -53,10 +48,5 @@ mod tests {
         assert_eq!(points[0].timestamp_ms, 31_000);
         assert_eq!(points[119].timestamp_ms, 150_000);
         assert!(snapshot(&Fake(false)).samples.is_empty());
-    }
-
-    #[test]
-    fn opaque_id_never_registers_a_path() {
-        assert!(query_file_locks(&CandidateId(r"C:\unmapped.txt".into())).is_empty());
     }
 }

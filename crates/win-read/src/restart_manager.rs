@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use kleno_domain::{CandidateId, FileLockHolder};
+use kleno_domain::FileLockHolder;
 use std::io;
 
-// The default host has no trusted ID-to-file mapping and must not open a session.
-pub fn query_file_locks(_id: &CandidateId) -> io::Result<Vec<FileLockHolder>> {
-    Ok(Vec::new())
+#[cfg(not(windows))]
+pub fn query_mapped_file(_: &str) -> io::Result<Vec<FileLockHolder>> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(windows)]

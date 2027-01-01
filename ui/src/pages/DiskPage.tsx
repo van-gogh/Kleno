@@ -20,7 +20,10 @@ function color(node: DiskNode) {
 export function DiskPage({ data }: { data: DiskScanSnapshot }) {
   const [metric, setMetric] = useState("实占大小")
   const field = metrics[metric as keyof typeof metrics]
-  const [trail, setTrail] = useState<DiskNode[]>([])
+  const [trail, setTrail] = useState<DiskNode[]>(() => {
+    const roots = data.nodes.filter(n => !n.parentId)
+    return roots.length === 1 && roots[0].isDirectory ? roots : []
+  })
   const [limit, setLimit] = useState(80)
   const [id, setId] = useState<string | null>("")
   const parent = trail.at(-1)
@@ -107,7 +110,7 @@ export function DiskPage({ data }: { data: DiskScanSnapshot }) {
         <h3>目录 · {rows.length}</h3>
         <div className="scroll" ref={tree}>{rows.slice(0, limit).map(n => line(n))}
           {rows.length > limit && <button onClick={() => open(null)}>展开{other?.name ?? "更多"}</button>}</div>
-        <h3>全盘大文件 · Top 10</h3>
+        <h3>扫描范围内大文件 · Top 10</h3>
         <div className="scroll">{largest.map(n => line(n, true))}</div>
       </div>
       <div className="visual">

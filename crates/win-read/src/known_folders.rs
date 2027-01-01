@@ -14,6 +14,8 @@ pub fn folder(name: &str) -> io::Result<PathBuf> {
         return Ok(path);
     }
     let (var, suffix) = match name {
+        "Profile" => ("USERPROFILE", r""),
+        "Recent" => ("APPDATA", r"Microsoft\Windows\Recent"),
         "LocalAppData" => ("LOCALAPPDATA", ""),
         "RoamingAppData" => ("APPDATA", ""),
         "ProgramData" => ("ProgramData", ""),
@@ -82,6 +84,8 @@ pub(crate) fn shell_folder(name: &str) -> io::Result<PathBuf> {
         }
     }
     let id = match name {
+        "Profile" => FOLDERID_Profile,
+        "Recent" => FOLDERID_Recent,
         "LocalAppData" => FOLDERID_LocalAppData,
         "RoamingAppData" => FOLDERID_RoamingAppData,
         "ProgramData" => FOLDERID_ProgramData,

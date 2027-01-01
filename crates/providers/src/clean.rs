@@ -35,38 +35,70 @@ pub struct CandidateEvidence {
     pub active: bool,
 }
 
-pub fn scan(generation: ScanGeneration, fs: &dyn VirtualFs) -> CleanScanSnapshot {
+fn known_roots(
+    folder: impl Fn(&str) -> std::io::Result<std::path::PathBuf>,
+) -> Vec<(Scope, String)> {
     use Scope::*;
     let mut roots = vec![];
+    for (name, children) in [
+        ("Temp", &[(Temp, "")][..]),
+        ("Windows", &[(SystemTemp, "Temp")]),
+        ("Profile", &[(Bun, r".bun\install\cache")]),
+        ("Downloads", &[(Downloads, "")]),
+        ("Recent", &[(Recent, "")]),
+        (
+            "LocalAppData",
+            &[
+                (Temp, "Temp"),
+                (Local, r"Google\Chrome\User Data"),
+                (Local, r"Microsoft\Edge\User Data"),
+                (Local, r"Mozilla\Firefox\Profiles"),
+                (Local, r"Netease\CloudMusic"),
+                (Local, "DingTalk"),
+                (Local, "Orca"),
+                (Local, "Notion"),
+                (Pip, r"pip\Cache"),
+                (Uv, r"uv\cache"),
+                (Npm, r"npm-cache\_cacache"),
+                (Home, "ms-playwright"),
+            ],
+        ),
+        (
+            "RoamingAppData",
+            &[
+                (Roaming, "Code"),
+                (Roaming, "Notion"),
+                (Roaming, "Orca"),
+                (Roaming, "DingTalk"),
+                (Roaming, r"Netease\CloudMusic"),
+            ],
+        ),
+    ] {
+        let Ok(base) = folder(name) else { continue };
+        for &(scope, child) in children {
+            if let Ok(path) = base.join(child).into_os_string().into_string() {
+                roots.push((scope, path));
+            }
+        }
+    }
+    roots
+}
+
+pub fn scan(
+    generation: ScanGeneration,
+    fs: &dyn VirtualFs,
+    folder: impl Fn(&str) -> std::io::Result<std::path::PathBuf>,
+) -> CleanScanSnapshot {
+    use Scope::*;
+    let mut roots = known_roots(folder);
     for (var, suffix, scope) in [
         ("TEMP", "", Temp),
         ("TMP", "", Temp),
-        ("SystemRoot", r"\Temp", SystemTemp),
-        ("LOCALAPPDATA", r"\Temp", Temp),
-        ("LOCALAPPDATA", r"\Google\Chrome\User Data", Local),
-        ("LOCALAPPDATA", r"\Microsoft\Edge\User Data", Local),
-        ("LOCALAPPDATA", r"\Mozilla\Firefox\Profiles", Local),
-        ("LOCALAPPDATA", r"\Netease\CloudMusic", Local),
-        ("LOCALAPPDATA", r"\DingTalk", Local),
-        ("LOCALAPPDATA", r"\Orca", Local),
-        ("LOCALAPPDATA", r"\Notion", Local),
-        ("APPDATA", r"\Code", Roaming),
-        ("APPDATA", r"\Notion", Roaming),
-        ("APPDATA", r"\Orca", Roaming),
-        ("APPDATA", r"\DingTalk", Roaming),
-        ("APPDATA", r"\Netease\CloudMusic", Roaming),
-        ("LOCALAPPDATA", r"\pip\Cache", Pip),
-        ("LOCALAPPDATA", r"\uv\cache", Uv),
-        ("LOCALAPPDATA", r"\npm-cache\_cacache", Npm),
-        ("USERPROFILE", r"\.bun\install\cache", Bun),
         ("PIP_CACHE_DIR", "", Pip),
         ("UV_CACHE_DIR", "", Uv),
         ("npm_config_cache", r"\_cacache", Npm),
         ("BUN_INSTALL_CACHE_DIR", "", Bun),
-        ("USERPROFILE", r"\Downloads", Downloads),
-        ("LOCALAPPDATA", r"\ms-playwright", Home),
         ("PLAYWRIGHT_BROWSERS_PATH", "", Home),
-        ("APPDATA", r"\Microsoft\Windows\Recent", Recent),
     ] {
         if let Ok(base) = env::var(var) {
             roots.push((scope, format!("{}{suffix}", base.trim_end_matches('\\'))));
@@ -77,26 +109,40 @@ pub fn scan(generation: ScanGeneration, fs: &dyn VirtualFs) -> CleanScanSnapshot
             env::split_paths(&paths).filter_map(|p| Some((Project, p.to_str()?.to_owned()))),
         );
     }
-    let cutoff = env::var("KLENO_EXPIRED_BEFORE_MS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&v| {
+    // With no explicit policy, only report temporary fragments older than a week.
+    let cutoff = match env::var("KLENO_EXPIRED_BEFORE_MS") {
+        Err(env::VarError::NotPresent) => SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| d.checked_sub(std::time::Duration::from_secs(7 * 86400)))
+            .and_then(|d| d.as_millis().try_into().ok()),
+        value => value.ok().and_then(|s| s.parse().ok()).filter(|&v| {
             UNIX_EPOCH
                 .checked_add(std::time::Duration::from_millis(v))
                 .is_some_and(|t| t < SystemTime::now())
-        });
+        }),
+    };
     scan_with(generation, fs, &roots, cutoff, |path| {
-        let modified_ms = cutoff.and_then(|_| {
-            std::fs::symlink_metadata(path)
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_millis()
-                .try_into()
-                .ok()
-        });
+        let modified_ms = cutoff
+            .filter(|_| {
+                path.rsplit_once('.').is_some_and(|(_, ext)| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "tmp" | "temp" | "msi" | "exe"
+                    )
+                })
+            })
+            .and_then(|_| {
+                std::fs::symlink_metadata(path)
+                    .ok()?
+                    .modified()
+                    .ok()?
+                    .duration_since(UNIX_EPOCH)
+                    .ok()?
+                    .as_millis()
+                    .try_into()
+                    .ok()
+            });
         CandidateEvidence {
             modified_ms,
             ..Default::default()
@@ -129,24 +175,24 @@ pub fn scan_with(
         let Ok(paths) = fs.list(root) else { continue };
         let mut blocked = HashSet::new();
         let mut parents = HashSet::new();
+        let mut sentinels = HashSet::new();
         for path in &paths {
             let key = path.to_lowercase();
             if let Some((repo, _)) = key.split_once("\\.git\\") {
-                blocked.insert(repo.to_owned());
+                sentinels.insert(repo.to_owned());
             }
             for (i, _) in key.match_indices('\\').skip(1) {
                 parents.insert(key[..i].to_owned());
             }
-            if let Some((parent, name)) = key.rsplit_once('\\') {
-                if matches!(
+            if let Some((parent, name)) = key.trim_end_matches('\\').rsplit_once('\\') {
+                if matches!(name, ".git" | ".kleno-protect" | "agents.md") {
+                    sentinels.insert(parent.to_owned());
+                } else if matches!(
                     name,
-                    ".git"
-                        | ".gitignore"
+                    ".gitignore"
                         | "package.json"
                         | "pyproject.toml"
                         | "cargo.toml"
-                        | "agents.md"
-                        | ".kleno-protect"
                         | "go.mod"
                         | "pom.xml"
                 ) {
@@ -176,6 +222,11 @@ pub fn scan_with(
             let reason = if facts.active
                 || rules::sensitive(&key)
                 || (project && *scope != Scope::Project)
+                || key
+                    .match_indices('\\')
+                    .any(|(i, _)| sentinels.contains(&key[..i]))
+                || (key.split('\\').any(|part| part == "orca")
+                    && !matches!(scope, Scope::Local | Scope::Roaming))
             {
                 Some("活动项目、哨兵或敏感数据")
             } else if size.hard_link_count != 1
@@ -203,8 +254,10 @@ pub fn scan_with(
             item.rule_version = format!("clean/v1/{}", rule.id);
             item.evidence = vec![format!("规则根目录 {root}"), rule.detail];
             if let Some(m) = facts.modified_ms {
-                item.evidence
-                    .push(format!("修改时间 {m} ms，过期界限 {cutoff_ms:?}"));
+                item.evidence.push(format!(
+                    "修改时间 {m} ms，过期界限 {}",
+                    cutoff_ms.unwrap_or_default()
+                ));
             }
             if let Some(reason) = reason {
                 item.protected_reason = Some(reason.into());

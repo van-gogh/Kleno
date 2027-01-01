@@ -7,8 +7,6 @@ license.workspace = true
 
 [dependencies]
 kleno-domain.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 kleno-fixtures.workspace = true

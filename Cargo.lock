@@ -1528,7 +1528,6 @@ name = "kleno-executor"
 version = "0.1.0"
 dependencies = [
  "kleno-domain",
- "kleno-fixtures",
  "serde_json",
  "thiserror 2.0.30",
  "windows 0.58.0",
@@ -1547,8 +1546,6 @@ name = "kleno-plan"
 version = "0.1.0"
 dependencies = [
  "kleno-domain",
- "kleno-fixtures",
- "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -1557,8 +1554,6 @@ version = "0.1.0"
 dependencies = [
  "kleno-domain",
  "kleno-fixtures",
- "serde_json",
- "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -1568,7 +1563,6 @@ dependencies = [
  "jwalk",
  "kleno-domain",
  "sysinfo",
- "thiserror 2.0.30",
  "windows 0.58.0",
  "winreg 0.55.0",
 ]

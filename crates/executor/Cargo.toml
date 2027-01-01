@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["readonly-host"]
 readonly-host = []
-full-write = []
+full-write = ["dep:windows", "dep:winreg"]
 
 [dependencies]
 kleno-domain.workspace = true
@@ -16,8 +16,5 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-winreg.workspace = true
-windows.workspace = true
-
-[dev-dependencies]
-kleno-fixtures.workspace = true
+winreg = { workspace = true, optional = true }
+windows = { workspace = true, optional = true }

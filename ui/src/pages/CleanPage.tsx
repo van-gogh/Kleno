@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useEffect, useState } from "react"
-import { Database, FileStack, HardDrive, ListFilter, ScanSearch } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { ChevronLeft, ChevronRight, Database, FileStack, HardDrive, ListFilter, ScanSearch } from "lucide-react"
 import type { CandidateItem, CleanScanSnapshot } from "../types/kleno"
 import { ipc } from "../lib/ipc"
 import { Admin, Filter, Name, Path, Pick, Risk, Table, Tabs, type Selection } from "../components/Controls"
 import { CustomSelect } from "../components/CustomSelect"
 import { bytes, candidate, matches, risks } from "../components/review"
 
-export const categories = ["临时文件", "浏览器缓存", "软件缓存", "开发缓存", "构建产物", "隐私痕迹"]
+const pageSize = 100
 
 function Locks({ id }: { id: string }) {
   const [result, setResult] = useState("")
@@ -40,17 +40,25 @@ export function CleanPage({ data, selection }: { data: CleanScanSnapshot, select
   const [risk, setRisk] = useState("全部")
   const [query, setQuery] = useState("")
   const [id, setId] = useState("")
-  const groups = new Map<string, string[]>()
-  for (const group of data.categories) {
-    for (const key of group.candidateIds) groups.set(key, [...(groups.get(key) ?? []), group.title])
-  }
-  const options = [...new Set(["全部", ...categories, ...data.categories.map(g => g.title)])]
+  const [page, setPage] = useState(0)
+  const groups = useMemo(() => {
+    const map = new Map<string, string[]>()
+    for (const group of data.categories) {
+      for (const key of group.candidateIds) map.set(key, [...(map.get(key) ?? []), group.title])
+    }
+    return map
+  }, [data])
+  const options = [...new Set(["全部", ...data.categories.map(g => g.title)])]
   useEffect(() => { setCategory("全部") }, [data])
-  const rows = data.candidates.filter(c =>
+  useEffect(() => { setPage(0) }, [category, risk, query, data])
+  const rows = useMemo(() => data.candidates.filter(c =>
     (category === "全部" || groups.get(c.id)?.includes(category)) &&
     (risk === "全部" || risks[candidate(c).risk] === risk) &&
-    matches(query, c.displayName, c.displayPath, ...c.evidence))
-  const current = rows.find(c => c.id === id) ?? rows[0]
+    (!query || matches(query, c.displayName, c.displayPath, ...c.evidence))),
+    [category, data, groups, risk, query])
+  const pages = Math.ceil(rows.length / pageSize)
+  const visible = rows.slice(page * pageSize, (page + 1) * pageSize)
+  const current = visible.find(c => c.id === id) ?? visible[0]
   const total = (field: "logicalBytes" | "allocatedBytes" | "reclaimableBytes") =>
     bytes(rows.reduce((n, c) => n + c.size[field], 0))
 
@@ -66,10 +74,15 @@ export function CleanPage({ data, selection }: { data: CleanScanSnapshot, select
       <div className="tools">
         <Filter value={query} change={setQuery} placeholder="搜索名称、路径或用途" />
         <div className="spacer" />
+        {pages > 1 && <>
+          <button aria-label="上一页" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft /></button>
+          <span>{page + 1} / {pages}</span>
+          <button aria-label="下一页" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}><ChevronRight /></button>
+        </>}
         <CustomSelect label="风险" options={["全部", ...Object.values(risks)]} value={risk} onChange={setRisk} />
       </div>
-      <Table count={rows.length} headings={["", "项目名称", "用途 / 说明", "风险", "#实占", "#逻辑", "修改时间", "权限"]}>
-        {rows.map(c => {
+      <Table key={page} count={rows.length} headings={["", "项目名称", "用途 / 说明", "风险", "#实占", "#逻辑", "修改时间", "权限"]}>
+        {visible.map(c => {
           const item = candidate(c)
           const purpose = c.evidence.join(" · ") || groups.get(c.id)?.join("、") || "—"
           return <tr key={c.id} aria-selected={c === current} onClick={() => setId(c.id)}>

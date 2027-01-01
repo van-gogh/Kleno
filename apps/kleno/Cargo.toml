@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["readonly-host"]
+default = ["readonly-host", "custom-protocol"]
 readonly-host = []
 full-write = ["dep:kleno-plan", "dep:kleno-executor", "kleno-executor/full-write"]
 custom-protocol = ["tauri/custom-protocol"]
