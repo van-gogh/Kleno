@@ -32,6 +32,99 @@ fn confirmation_requires_current_version_and_eligible_selection() {
 }
 
 #[test]
+fn high_risk_requires_a_matching_second_confirmation_and_a_separate_plan() {
+    let mut high = candidate();
+    high.risk = RiskLevel::High;
+    high.reversibility = Reversibility::Quarantine;
+    high.selected = true;
+    let generation = ScanGeneration(1);
+    let version = PlanVersion(2);
+    let draft = DraftPlan {
+        generation,
+        version,
+        items: vec![high.clone()],
+    };
+    let confirm = |generation, version| Confirmation::HighRisk {
+        generation,
+        version,
+        id: &high.id,
+    };
+    let second = confirm(generation, version);
+    assert!(!high.can_plan());
+    assert!(draft.clone().confirm(version).is_err());
+    assert!(
+        draft
+            .clone()
+            .confirm(confirm(ScanGeneration(0), version))
+            .is_err()
+    );
+    assert!(
+        draft
+            .clone()
+            .confirm(confirm(generation, PlanVersion(1)))
+            .is_err()
+    );
+    let mut mixed = draft.clone();
+    let mut low = high.clone();
+    low.risk = RiskLevel::Low;
+    low.id = CandidateId("other".into());
+    mixed.items.push(low);
+    assert!(mixed.clone().confirm(version).is_err());
+    assert!(mixed.confirm(second).is_err());
+    let mut wrong = draft.clone();
+    wrong.items[0].id = CandidateId("other".into());
+    assert!(wrong.confirm(second).is_err());
+    let mut unselected = draft.clone();
+    unselected.items[0].selected = false;
+    assert!(unselected.confirm(second).is_err());
+    assert_eq!(
+        draft.confirm(second).unwrap().items()[0].risk,
+        RiskLevel::High
+    );
+}
+
+#[test]
+fn neither_confirmation_can_override_protection_or_read_only() {
+    for risk in [
+        RiskLevel::Low,
+        RiskLevel::Medium,
+        RiskLevel::High,
+        RiskLevel::Protected,
+    ] {
+        for mode in [Reversibility::ReadOnly, Reversibility::Quarantine] {
+            for reason in [None, Some("blocked".to_owned())] {
+                let mut item = candidate();
+                item.selected = true;
+                item.risk = risk;
+                item.reversibility = mode;
+                item.protected_reason = reason;
+                let generation = ScanGeneration(1);
+                let version = PlanVersion(1);
+                let draft = DraftPlan {
+                    generation,
+                    version,
+                    items: vec![item.clone()],
+                };
+                let eligible = risk != RiskLevel::Protected
+                    && mode != Reversibility::ReadOnly
+                    && item.protected_reason.is_none();
+                assert_eq!(item.can_plan(), eligible && risk != RiskLevel::High);
+                assert_eq!(draft.clone().confirm(version).is_ok(), item.can_plan());
+                let second = Confirmation::HighRisk {
+                    generation,
+                    version,
+                    id: &item.id,
+                };
+                assert_eq!(
+                    draft.confirm(second).is_ok(),
+                    eligible && risk == RiskLevel::High
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn only_unique_local_files_count_as_reclaimable() {
     for (links, cloud, reparse, expected) in [
         (1, false, false, 4096),

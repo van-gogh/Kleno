@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Feature request
+description: Describe a Windows maintenance task and its safety constraints.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Who needs this and what is difficult today?
+      description: Give one concrete example using fictitious data.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior and alternatives
+      description: Describe the visible result and how to verify it.
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety and recovery
+      description: Can this stay read-only? Identify any permissions, protected data, confirmation and rollback needs.
+    validations:
+      required: true

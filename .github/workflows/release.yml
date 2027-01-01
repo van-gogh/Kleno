@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require an existing version tag
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9A-Za-z._+-]+$') { throw 'Invalid release tag' }
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup default stable-x86_64-pc-windows-msvc
+      - run: python scripts/guard.py
+      - run: npm --prefix ui ci
+      - run: python scripts/audit_licenses.py
+      - run: npm --prefix ui test
+      - run: npm --prefix ui run build
+      - run: cargo build --release --locked -p kleno-app
+      - name: Bundle the read-only binary with NSIS
+        working-directory: apps/kleno
+        run: npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri bundle --bundles nsis
+      - name: Stage both packages and hash final filenames
+        run: |
+          $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe -File)
+          if ($setup.Count -ne 1) { throw 'Expected one x64 NSIS installer' }
+          New-Item -ItemType Directory dist
+          Copy-Item target/release/kleno-app.exe dist/Kleno-x64-portable.exe
+          Copy-Item $setup[0].FullName dist/Kleno-x64-setup.exe
+          Get-ChildItem dist/*.exe | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+      - name: Publish the verified tag without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $options = @()
+          if ($env:RELEASE_TAG.Contains('-')) { $options += '--prerelease' }
+          gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes @options dist/Kleno-x64-portable.exe dist/Kleno-x64-setup.exe dist/SHA256SUMS.txt

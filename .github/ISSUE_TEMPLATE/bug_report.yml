@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Bug report
+description: Report a reproducible, non-security problem in Kleno.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Report vulnerabilities privately](https://github.com/van-gogh/Kleno/security/policy).
+        Replace paths, account names, command lines and registry data with synthetic examples.
+  - type: input
+    id: version
+    attributes:
+      label: Kleno version or commit and package
+      placeholder: v0.1.0-preview, portable
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows build and WebView2 version
+      description: For browser demos include the browser version and identify the sample data.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the module, filters, selection and any refresh.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Include a redacted error message or cropped screenshot if helpful.
+    validations:
+      required: true

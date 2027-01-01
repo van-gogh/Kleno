@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use kleno_domain::{CandidateItem, ModuleKind, ProtectionDecision, Reversibility};
+use kleno_domain::{CandidateItem, Confirmation, ModuleKind, ProtectionDecision, Reversibility};
 
 pub(crate) fn canonical(item: &CandidateItem) -> String {
     item.display_path.replace('/', "\\").to_lowercase()
@@ -78,13 +78,20 @@ fn hard(path: &str) -> bool {
 }
 
 pub fn evaluate(item: &CandidateItem) -> ProtectionDecision {
+    evaluate_for(item, None)
+}
+
+pub(crate) fn evaluate_for(
+    item: &CandidateItem,
+    confirmation: Option<Confirmation<'_>>,
+) -> ProtectionDecision {
     use ModuleKind::*;
     use Reversibility::*;
     let path = canonical(item);
     let file = item.reversibility != RegistryBackup;
     let reason = if file && hard(&path) {
         Some("HardDeny")
-    } else if !item.can_plan()
+    } else if !confirmation.map_or_else(|| item.can_plan(), |c| c.allows(item))
         || item.size.is_cloud_placeholder
         || item.size.is_reparse_point
         || (item.reversibility == Quarantine && item.size.hard_link_count != 1)

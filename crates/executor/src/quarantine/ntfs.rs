@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+#[cfg(test)]
+mod guest;
 use std::{
     fs::{File, OpenOptions},
     io::Write,

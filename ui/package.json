@@ -6,6 +6,7 @@
   "license": "GPL-3.0-or-later",
   "scripts": {
     "dev": "vite",
+    "test": "node --test \"src/components/*.test.mjs\"",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {

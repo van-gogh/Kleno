@@ -86,6 +86,34 @@ fn gate() -> Result<()> {
 }
 
 #[cfg(all(test, windows, feature = "full-write"))]
+fn require_guest() -> std::path::PathBuf {
+    for (key, expected) in [
+        ("KLENO_ALLOW_GUEST_NTFS_TESTS", "1"),
+        ("GITHUB_ACTIONS", "true"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("RUNNER_OS", "Windows"),
+        ("GITHUB_JOB", "guest"),
+    ] {
+        assert_eq!(std::env::var(key).as_deref(), Ok(expected), "{key}");
+    }
+    assert!(matches!(gate(), Err(Error::AcceptanceLocked)));
+    let root = std::env::var("RUNNER_TEMP").expect("runner scratch directory");
+    assert!(std::path::Path::new(&root).is_absolute());
+    let root = std::fs::canonicalize(root).unwrap();
+    let name = format!(
+        "KlenoCiSandbox-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let sandbox = root.join(name);
+    std::fs::create_dir(&sandbox).unwrap();
+    sandbox
+}
+
+#[cfg(all(test, windows, feature = "full-write"))]
 #[test]
 fn full_write_requires_isolated_acceptance() {
     assert!(matches!(gate(), Err(Error::AcceptanceLocked)));

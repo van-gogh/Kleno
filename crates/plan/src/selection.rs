@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::protection::{canonical, evaluate};
+use crate::protection::{canonical, evaluate_for};
 use kleno_domain::*;
 use std::collections::{HashMap, HashSet};
 
@@ -48,15 +48,16 @@ impl Selection {
             self.bump();
         }
     }
-    pub fn confirm(
+    pub fn confirm<'a>(
         &mut self,
         generation: ScanGeneration,
         admin: bool,
-        expected: PlanVersion,
+        expected: impl Into<Confirmation<'a>>,
         catalog: &[CandidateItem],
     ) -> Result<ConfirmedPlan, &'static str> {
         self.refresh(generation, admin);
-        let mut plan = draft(generation, self.version, catalog, &self.ids)?;
+        let expected = expected.into();
+        let mut plan = build(generation, self.version, catalog, &self.ids, expected)?;
         if !admin && plan.items.iter().any(|i| i.requires_admin) {
             return Err("administrator required");
         }
@@ -80,6 +81,22 @@ pub fn draft(
     catalog: &[CandidateItem],
     selected: &[CandidateId],
 ) -> Result<DraftPlan, &'static str> {
+    build(
+        generation,
+        version,
+        catalog,
+        selected,
+        Confirmation::Regular(version),
+    )
+}
+
+fn build(
+    generation: ScanGeneration,
+    version: PlanVersion,
+    catalog: &[CandidateItem],
+    selected: &[CandidateId],
+    confirmation: Confirmation<'_>,
+) -> Result<DraftPlan, &'static str> {
     let mut index = HashMap::new();
     for item in catalog {
         if index.insert(&item.id, item).is_some() {
@@ -92,7 +109,7 @@ pub fn draft(
     let mut files = Vec::new();
     for id in selected {
         let mut item = (*index.get(id).ok_or("unknown candidate")?).clone();
-        if !evaluate(&item).allowed {
+        if !evaluate_for(&item, Some(confirmation)).allowed {
             return Err("protected candidate");
         }
         let key = canonical(&item);
@@ -124,6 +141,7 @@ pub fn draft(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protection::evaluate;
     fn sample(path: &str) -> CandidateItem {
         let mut i = CandidateItem::new(CandidateId(path.into()), ModuleKind::Clean, "temp".into());
         i.display_path = path.into();
@@ -132,6 +150,59 @@ mod tests {
         i.risk = RiskLevel::Low;
         i.reversibility = Reversibility::Quarantine;
         i
+    }
+    #[test]
+    fn high_risk_is_single_item_only_and_keeps_all_protection_checks() {
+        let generation = ScanGeneration(1);
+        let mut high = sample(r"D:\Cache\x.tmp");
+        high.risk = RiskLevel::High;
+        let low = sample(r"D:\Cache\other.tmp");
+        let mut s = Selection::default();
+        s.refresh(generation, false);
+        s.select(high.id.clone(), None);
+        let second = |version| Confirmation::HighRisk {
+            generation,
+            version,
+            id: &high.id,
+        };
+        let catalog = std::slice::from_ref(&high);
+        assert!(!evaluate(&high).allowed);
+        assert!(draft(generation, s.version(), catalog, &s.ids).is_err());
+        assert!(s.confirm(generation, false, s.version(), catalog).is_err());
+        for change in [
+            |i: &mut CandidateItem| i.risk = RiskLevel::Protected,
+            |i: &mut CandidateItem| i.reversibility = Reversibility::ReadOnly,
+            |i: &mut CandidateItem| i.protected_reason = Some("blocked".into()),
+            |i: &mut CandidateItem| i.display_path = r"C:\Windows\System32\x.tmp".into(),
+            |i: &mut CandidateItem| i.rule_version.clear(),
+            |i: &mut CandidateItem| i.requires_admin = true,
+            |i: &mut CandidateItem| i.size.hard_link_count = 2,
+        ] {
+            let mut blocked = high.clone();
+            change(&mut blocked);
+            assert!(
+                s.confirm(generation, false, second(s.version()), &[blocked])
+                    .is_err()
+            );
+        }
+        let stale = second(s.version());
+        s.select(low.id.clone(), None);
+        assert!(
+            s.confirm(
+                generation,
+                false,
+                second(s.version()),
+                &[high.clone(), low.clone()]
+            )
+            .is_err()
+        );
+        s.deselect(&low.id);
+        assert!(s.confirm(generation, false, stale, catalog).is_err());
+        let plan = s
+            .confirm(generation, false, second(s.version()), catalog)
+            .unwrap();
+        assert_eq!(plan.items()[0].id, high.id);
+        assert!(s.ids.is_empty());
     }
     #[test]
     fn priority() {

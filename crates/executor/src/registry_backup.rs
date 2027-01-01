@@ -78,6 +78,7 @@ mod engine {
     use super::*;
     pub(super) type Raw = Option<[u8; 4]>;
     pub(super) trait Store {
+        fn key(&self) -> &str;
         fn read(&self) -> Result<Raw>;
         fn write(&mut self, value: Raw) -> Result<()>;
         fn crypt(&self, input: &[u8], seal: bool) -> Result<Vec<u8>>;
@@ -86,16 +87,16 @@ mod engine {
     fn state(raw: Raw) -> Value {
         json!({"exists":raw.is_some(),"type":raw.map(|_|4),"bytes":raw})
     }
-    fn record(t: &Target, before: Raw, after: Raw) -> Value {
-        json!({"sid":t.sid,"hive":"HKCU","view":t.view,"key":KEY,"name":t.name,
+    fn record(key: &str, t: &Target, before: Raw, after: Raw) -> Value {
+        json!({"sid":t.sid,"hive":"HKCU","view":t.view,"key":key,"name":t.name,
     "before":state(before),"after":state(after)})
     }
 
-    fn export(t: &Target, raw: Raw) -> Vec<u8> {
+    fn export(key: &str, t: &Target, raw: Raw) -> Vec<u8> {
         let value = raw
             .map(|bytes| format!("dword:{:08x}", u32::from_le_bytes(bytes)))
             .unwrap_or_else(|| "-".into());
-        format!("\u{feff}Windows Registry Editor Version 5.00\r\n\r\n; Restore only as SID (binary hex) {:02x?}, use reg import with /reg:{}\r\n[HKEY_CURRENT_USER\\{KEY}]\r\n\"{}\"={value}\r\n",t.sid,t.view,t.name)
+        format!("\u{feff}Windows Registry Editor Version 5.00\r\n\r\n; Restore only as SID (binary hex) {:02x?}, use reg import with /reg:{}\r\n[HKEY_CURRENT_USER\\{key}]\r\n\"{}\"={value}\r\n",t.sid,t.view,t.name)
         .encode_utf16().flat_map(u16::to_le_bytes).collect()
     }
 
@@ -119,12 +120,12 @@ mod engine {
         let private = t.private()?;
         let before = db.read()?;
         let after = value.map(|v| u32::from(v).to_le_bytes());
-        let data = serde_json::to_vec(&record(t, before, after))?;
+        let data = serde_json::to_vec(&record(db.key(), t, before, after))?;
         if private {
             let sealed = db.crypt(&data, true)?;
             persist(&serde_json::to_vec(&json!({"dpapi":sealed}))?, None)?;
         } else {
-            persist(&data, Some(export(t, before)))?;
+            persist(&data, Some(export(db.key(), t, before)))?;
         }
         compare_write(db, before, after)
     }
@@ -137,7 +138,7 @@ mod engine {
         }
         let before: Raw = serde_json::from_value(data["before"]["bytes"].clone())?;
         let after: Raw = serde_json::from_value(data["after"]["bytes"].clone())?;
-        if data != record(t, before, after) {
+        if data != record(db.key(), t, before, after) {
             return Err(Error::Conflict);
         }
         compare_write(db, after, before)
@@ -148,6 +149,9 @@ mod engine {
         use super::*;
         struct Memory(Raw);
         impl Store for Memory {
+            fn key(&self) -> &str {
+                KEY
+            }
             fn read(&self) -> Result<Raw> {
                 Ok(self.0)
             }

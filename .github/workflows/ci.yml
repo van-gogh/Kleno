@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup default stable
+      - run: python scripts/guard.py
+      - run: npm --prefix ui ci
+      - run: python scripts/audit_licenses.py
+      - run: npm --prefix ui test
+      - run: npm --prefix ui run build
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo test -p kleno-executor --locked --no-default-features --features full-write
+
+  guest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - name: Exercise NTFS and a temporary HKCU value on a disposable VM
+        env:
+          KLENO_ALLOW_GUEST_NTFS_TESTS: '1'
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires GitHub-hosted Windows' }
+          cargo test -p kleno-executor --locked --no-default-features --features full-write --lib guest_ -- --ignored | Tee-Object -Variable results
+          if ($LASTEXITCODE -ne 0 -or -not ($results -match 'test result: ok\. 2 passed')) {
+            throw 'Both guest tests must run and pass'
+          }

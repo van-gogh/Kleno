@@ -13,7 +13,7 @@ use windows::{
 };
 use winreg::{RegKey, RegValue, enums::*};
 
-pub(super) struct Native<'a>(RegKey, &'a str);
+pub(super) struct Native<'a>(RegKey, &'a str, &'a str);
 pub(super) fn open(t: &Target) -> Result<Native<'_>> {
     let (sid, elevated) = crate::elevated_gate::account()?;
     if sid != t.sid || elevated {
@@ -26,7 +26,7 @@ pub(super) fn open(t: &Target) -> Result<Native<'_>> {
     };
     let key = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey_with_flags(KEY, KEY_QUERY_VALUE | KEY_SET_VALUE | view)?;
-    Ok(Native(key, &t.name))
+    Ok(Native(key, &t.name, KEY))
 }
 
 pub(super) fn persist(file: &mut File, data: &[u8]) -> Result<()> {
@@ -40,6 +40,9 @@ pub(super) fn persist(file: &mut File, data: &[u8]) -> Result<()> {
 }
 
 impl Store for Native<'_> {
+    fn key(&self) -> &str {
+        self.2
+    }
     fn read(&self) -> Result<Raw> {
         match self.0.get_raw_value(self.1) {
             Ok(v) if v.vtype == REG_DWORD => {
@@ -102,4 +105,43 @@ impl Store for Native<'_> {
             Ok(bytes)
         }
     }
+}
+
+#[test]
+#[ignore = "only on the disposable GitHub-hosted Windows guest"]
+fn guest_registry() -> Result<()> {
+    let root = crate::require_guest();
+    let path = format!(r"Software\{}", root.file_name().unwrap().to_str().unwrap());
+    assert!(path.starts_with(r"Software\KlenoCiSandbox-"));
+    let target = Target {
+        sid: crate::elevated_gate::account()?.0,
+        view: 64,
+        name: "ShowTaskViewButton".into(),
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, disposition) =
+        hkcu.create_subkey_with_flags(&path, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY)?;
+    assert!(matches!(disposition, REG_CREATED_NEW_KEY));
+    let mut db = Native(key, &target.name, &path);
+    let backup = root.join("before.json");
+    let old = Some(0x12345678u32.to_le_bytes());
+    db.write(old)?;
+    change(&mut db, &target, Some(true), |data, _| {
+        assert_eq!(serde_json::from_slice::<Value>(data)?["key"], path);
+        persist(&mut File::create_new(&backup)?, data)
+    })?;
+    let data = std::fs::read(backup)?;
+    assert_eq!(db.read()?, Some(1u32.to_le_bytes()));
+    db.write(Some(2u32.to_le_bytes()))?;
+    assert!(matches!(
+        restore(&mut db, &target, &data),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(db.read()?, Some(2u32.to_le_bytes()));
+    db.write(Some(1u32.to_le_bytes()))?;
+    restore(&mut db, &target, &data)?;
+    assert_eq!(db.read()?, old);
+    drop(db);
+    hkcu.delete_subkey_with_flags(path, KEY_WOW64_64KEY)?;
+    Ok(())
 }

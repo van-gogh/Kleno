@@ -1,36 +1,70 @@
 # Kleno
 
-Windows 11 x64 桌面维护工具，采用 Rust、Tauri v2、React 和 TypeScript，按 [GPL-3.0-or-later](LICENSE) 发布。
-五个模块覆盖系统清理、应用卸载与残留检查、磁盘彩色矩形图、实时系统监控、启动项与优化建议。
+[简体中文](README_CN.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-Kleno is a Windows 11 x64 GUI for system cleanup, application removal and leftover review,
-disk treemaps, live monitoring, and startup management. Licensed under GPL-3.0-or-later.
+Kleno is a Windows 11 x64 desktop tool for reviewing disk usage, installed applications, resource activity and startup behavior in one place. It uses Rust, Tauri 2, React and TypeScript.
 
-## 便携只读版 / Read-only desktop
+**v0.1.0-preview is read-only.** You can inspect real Windows data and review candidates. The preview cannot remove files, uninstall software, edit startup entries or change registry settings. Run it as a standard user.
 
-默认构建启用 readonly-host 与 custom-protocol，内嵌 ui/dist。单个 EXE 需系统已有 WebView2 Runtime。
-桌面端读取真实数据。浏览器预览使用模拟数据。仅注册八个只读命令，提权时不启动 WebView2。
-清理候选默认未勾选，临时碎片默认仅显示超过 7 天的 .tmp 和 .temp。占用查询只接受当前清理扫描的候选 ID。
-磁盘分析限当前用户目录。目录遍历默认每个根最多 8192 个条目、8 层，结果不代表完整卷统计。
-写能力隔离在 executor。full-write 只运行内存仿真测试，不在宿主机执行写操作。
+## What you can inspect
 
-## 本地检查 / Local checks
+| Module | What to look for |
+| --- | --- |
+| Cleanup | Review candidates, risk, estimated reclaimable space and file locks. The default temporary-file filter shows `.tmp` and `.temp` fragments older than seven days. |
+| Applications | Inspect installed software, installation sources, potential leftovers and protection reasons. WSL distributions and virtual disks are protected. |
+| Disk | Explore the current user directory with a colored treemap. Default traversal stops at eight levels or 8,192 entries per root. Totals can be partial. |
+| Monitor | Watch CPU, memory, disk and network activity and inspect running processes. |
+| Startup | Review startup sources, enabled state and recommendations before deciding what needs attention. |
 
-在 Windows 上准备 Rust MSVC、VS Build Tools、Node.js、npm 和 Python 3.11+。新工作树需单独启用提交钩子。
+## Choose a package
+
+The [Releases page](https://github.com/van-gogh/Kleno/releases) is the distribution point for tagged builds. Both packages require the Microsoft Edge WebView2 Runtime already installed.
+
+| Asset | Use |
+| --- | --- |
+| `Kleno-x64-portable.exe` | Launch the standalone executable with its embedded UI. No installer is required. |
+| `Kleno-x64-setup.exe` | Run the NSIS installer for the current user. It installs the same read-only application. |
+| `SHA256SUMS.txt` | Contains the SHA-256 digest and final filename of each EXE. |
+
+Before launching, download the checksum file from the same release and compare the full hash with the matching line. Substitute the setup filename if needed.
 
 ```powershell
-git config --local extensions.worktreeConfig true
-git config --worktree core.hooksPath .githooks
-npm --prefix ui ci
-python scripts/guard.py
-npm --prefix ui run build
-python scripts/audit_licenses.py
-cargo test --workspace
-cargo test -p kleno-executor --no-default-features --features full-write
-cargo clippy --workspace --all-targets
-cargo test -p kleno-app --lib readonly_smoke -- --ignored --nocapture
-cargo build --release -p kleno-app
+Get-FileHash .\Kleno-x64-portable.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
 ```
 
-浏览器预览使用 `npm --prefix ui run dev`，仅监听 127.0.0.1:1420。
-For contract ownership and licensing see [BOUNDARIES.md](BOUNDARIES.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Stop on a mismatch. A checksum checks file integrity and does not establish publisher identity.
+
+## Safety architecture
+
+- **No initial selection.** The backend owns scan data and plan versions. Ordinary plans reject high-risk items. A separate backend confirmation must match one high-risk candidate ID, scan generation and plan version. Protected and read-only candidates cannot be confirmed by either route.
+- **No elevated WebView2.** The desktop checks its token before creating a window. It stops on elevation or an unknown privilege state. Eight read commands serve the local UI. The browser demo uses sample data.
+- **Quarantine design.** The executor checks NTFS volume, 128-bit file identity, parent directories and vault permissions. Isolation and restore use the same validated handle for the move on the same volume. Hard links, junctions, cloud placeholders and identity changes block the operation.
+- **Registry design.** Back up one allowed value with its original type, bytes, user and registry view before any change. Protect sensitive backups with DPAPI. Reject rollback if the current value has changed since the operation.
+
+The last two mechanisms are under isolated validation. The default build enables `readonly-host` and `custom-protocol`. The mutually exclusive `full-write` executor still has a production acceptance lock. A future writable edition requires separate review. See the [security policy](SECURITY.md) for limits and private reporting.
+
+## Build from source
+
+Use Windows 11 x64, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and Windows SDK, Node.js 24 with npm, Python 3.11+ and WebView2. From the repository root in PowerShell:
+
+```powershell
+git config core.hooksPath .githooks
+npm --prefix ui ci
+npm --prefix ui run build
+cargo build --release --locked -p kleno-app
+```
+
+The portable binary is `target/release/kleno-app.exe`. To package it for the current user:
+
+```powershell
+Push-Location apps/kleno
+npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri bundle --bundles nsis
+Pop-Location
+```
+
+Find the installer under `target/release/bundle/nsis/`. For a browser demo run `npm --prefix ui run dev` and open `http://127.0.0.1:1420`. Follow [the contributor guide](CONTRIBUTING.md) for tests and [the engineering boundaries](BOUNDARIES.md) for code ownership.
+
+## License and credits
+
+Kleno is licensed under [GPL-3.0-or-later](LICENSE). See [third-party notices and acknowledgments](THIRD_PARTY_NOTICES.md) for dependencies, license texts and design references including BleachBit and BCUninstaller.

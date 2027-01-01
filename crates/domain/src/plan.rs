@@ -178,14 +178,61 @@ impl CandidateItem {
     }
 
     pub fn can_plan(&self) -> bool {
-        self.protected_reason.is_none()
-            && self.risk != RiskLevel::Protected
-            && self.reversibility != Reversibility::ReadOnly
+        self.eligible() && matches!(self.risk, RiskLevel::Low | RiskLevel::Medium)
+    }
+
+    fn eligible(&self) -> bool {
+        self.protected_reason.is_none() && self.reversibility != Reversibility::ReadOnly
+    }
+}
+
+/// Backend-only second confirmation is scoped to one item in one scan and plan.
+#[derive(Clone, Copy)]
+pub enum Confirmation<'a> {
+    Regular(PlanVersion),
+    HighRisk {
+        generation: ScanGeneration,
+        version: PlanVersion,
+        id: &'a CandidateId,
+    },
+}
+
+impl From<PlanVersion> for Confirmation<'_> {
+    fn from(version: PlanVersion) -> Self {
+        Self::Regular(version)
+    }
+}
+
+impl Confirmation<'_> {
+    pub fn allows(self, item: &CandidateItem) -> bool {
+        match self {
+            Self::Regular(_) => item.can_plan(),
+            Self::HighRisk { id, .. } => {
+                item.eligible() && item.risk == RiskLevel::High && *id == item.id
+            }
+        }
     }
 }
 
 impl DraftPlan {
-    pub fn confirm(self, expected: PlanVersion) -> Result<ConfirmedPlan, &'static str> {
+    pub fn confirm<'a>(
+        self,
+        confirmation: impl Into<Confirmation<'a>>,
+    ) -> Result<ConfirmedPlan, &'static str> {
+        let confirmation = confirmation.into();
+        let expected = match confirmation {
+            Confirmation::Regular(version) => version,
+            Confirmation::HighRisk {
+                generation,
+                version,
+                ..
+            } => {
+                if generation != self.generation || self.items.len() != 1 {
+                    return Err("high risk requires a separate current selection");
+                }
+                version
+            }
+        };
         if expected != self.version {
             return Err("stale plan");
         }
@@ -194,7 +241,10 @@ impl DraftPlan {
         }
         let mut seen = HashSet::new();
         for item in &self.items {
-            if !item.selected || !item.can_plan() || item.id.0.is_empty() || !seen.insert(&item.id)
+            if !item.selected
+                || !confirmation.allows(item)
+                || item.id.0.is_empty()
+                || !seen.insert(&item.id)
             {
                 return Err("ineligible or duplicate candidate");
             }
