@@ -26,7 +26,9 @@ Include the tag or commit, package format, Windows build, privilege level, expec
 
 Scans may be incomplete due to access restrictions, depth and entry limits, or concurrent changes. Reclaimable bytes are estimates. Browser samples exercise no Windows APIs. Installer and runtime storage are separate from the read-only maintenance policy.
 
-The executor's production acceptance lock stays closed even with `full-write`. Local tests use memory doubles. Passing a guest test alone never authorizes a writable release. Only actions reviewed against passing positive and negative tests on the release commit may enter the production allowlist.
+Development builds default to `readonly-host`. Packaged `full-write` releases require a passing `guest` job on the same commit. The static `reviewed_actions` allowlist limits operations to current-user quarantine, restore, permanent purge, HKCU `Run` toggles, user Startup `.lnk` toggles, toggling least-privilege tasks with a single logon trigger, revealing scanned disk nodes in Explorer, and saving settings. Machine-level writes and interactive uninstall remain disabled.
+
+Local tests use memory doubles. Passing the guest job alone never expands the allowlist. Only actions reviewed against passing positive and negative tests on the release commit may enter it.
 
 ### Disposable guest exception
 

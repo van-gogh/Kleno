@@ -49,23 +49,38 @@ try {
     if ($LASTEXITCODE) { throw 'Cannot secure guest binary' }
     Copy-Item -LiteralPath $exe[0].executable -Destination "$dir/executor.exe"
     Copy-Item -LiteralPath "$PSScriptRoot/child.ps1" -Destination $dir
-    $cases | Set-Content "$dir/cases.txt"
+    # One UTF-8 record per case, no BOM or trailing record separator.
+    [IO.File]::WriteAllText("$dir/cases.txt",($cases -join "`n"),[Text.UTF8Encoding]::new($false))
     $out=New-Item -ItemType Directory -Path "$dir/results"
     icacls $out.FullName /grant "*${sid}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE) { throw 'Cannot grant results directory' }
     $shell=Join-Path $PSHOME pwsh.exe
     $command='"'+$shell+'" -NoProfile -NonInteractive -File "'+$dir+'\child.ps1" '+$sid
     $code=[Logon]::Run($name,$secret,$shell,$command,$dir)
-    $result=Get-Content "$dir/results/report.txt"
+    $report="$dir/results/report.txt"
+    if (!(Test-Path -LiteralPath $report -PathType Leaf)) { throw "Missing guest report (exit $code)" }
+    $result=@(Get-Content -LiteralPath $report -Encoding utf8)
+    # The guest controls this file. Only emit fixed diagnostics and parent-owned test names.
     foreach ($line in $result) {
-        if ($line -cmatch '^stage=[a-z]+ HRESULT=0x[0-9A-F]{8}$') { Write-Output $line }
+        if ($line -cmatch '^stage=(sandbox|register|proof|disable|restore) HRESULT=0x[0-9A-F]{8}$' -or
+            $line -cmatch '^fail_stage=(identity|profile|registry|dpapi|scratch|manifest|tests|done) rc=[0-9]{1,3}$' -or
+            $line -cmatch '^loaded=[0-9]{1,10}$') { Write-Output $line }
+        if ($line -cmatch '^fail_case=([1-6]) rc=-?[0-9]{1,10} matched=[0-9]{1,10} summaries=[0-9]{1,10}$') {
+            Write-Output "$line case=$($cases[[int]$Matches[1]-1])"
+        }
     }
-    foreach ($case in $cases) {
-        $expected="test $case ... ok"
-        if (@($result -ceq $expected).Count -ne 1) { throw "Guest failed or skipped $case (exit $code)" }
-        Write-Output $expected
+    if ($code -ne 0) {
+        $done=$result -ccontains 'stage=done'
+        throw "Guest exited $code (done=$done)"
     }
-    if ($code) { throw "Guest exited $code" }
+    if ($result.Count -ne 8 -or $result[0] -cne 'stage=identity' -or $result[-1] -cne 'stage=done') {
+        throw "Incomplete or unexpected guest report (records=$($result.Count))"
+    }
+    for ($i=0; $i -lt 6; $i++) {
+        if ($result[$i+1] -cne "test $($cases[$i]) ... ok") { throw "Guest result mismatch for $($cases[$i])" }
+    }
+    foreach ($case in $cases) { Write-Output "test $case ... ok" }
+    Write-Output 'stage=done'
 } finally {
     $secret.Dispose()
     if ($account) { Remove-LocalUser -SID $account.SID }
