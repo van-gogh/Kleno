@@ -20,8 +20,11 @@ pub(crate) fn diagnose(test: fn(&mut &'static str) -> Result<()>) -> Result<()> 
         Ok(Err(Error::Io(i))) => i
             .raw_os_error()
             .map_or(0x80004005, |c| 0x80070000 | (c as u32 & 65535)),
-        Ok(Err(_)) => 0x80004005, // E_FAIL, not a Windows permission error.
-        Err(_) => 0x8000FFFF,     // E_UNEXPECTED
+        Ok(Err(Error::Denied)) => 0xE0000001,
+        Ok(Err(Error::Conflict)) => 0xE0000002,
+        Ok(Err(Error::ReadOnlyHostBlocked)) => 0xE0000003,
+        Ok(Err(Error::Json(_))) => 0xE0000004,
+        Err(_) => 0x8000FFFF, // E_UNEXPECTED
     };
     eprintln!("stage={stage} HRESULT=0x{code:08X}");
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))

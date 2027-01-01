@@ -68,7 +68,9 @@ unsafe fn validate(sd: PSECURITY_DESCRIPTOR, user: PSID, policy: Policy) -> Resu
             return Err(Error::Denied);
         }
         let count = (*acl).AceCount;
-        if count == 0 || (policy != Policy::Source && count != 1) {
+        // A replaced store file can have both explicit and inherited owner ACEs.
+        // Each must independently satisfy the same owner, flags and access checks.
+        if count == 0 || (policy == Policy::Directory && count != 1) {
             return Err(Error::Denied);
         }
         if policy == Policy::Directory {
@@ -161,6 +163,27 @@ mod tests {
     }
 
     #[test]
+    fn store_file_accepts_only_full_control_owner_aces_after_replacement() {
+        let explicit = format!("O:{USER}D:(A;;FA;;;{USER})");
+        assert!(accepts(
+            &format!("{explicit}(A;ID;FA;;;{USER})"),
+            Policy::StoreFile
+        ));
+        for who in ["SY", "BA", "WD", "BU", "AU", "S-1-5-21-1-2-3-1002"] {
+            let mixed = format!("{explicit}(A;ID;FA;;;{who})");
+            assert!(!accepts(&mixed, Policy::StoreFile));
+        }
+        for acl in [
+            format!("O:{USER}D:"),
+            format!("{explicit}(A;ID;FR;;;{USER})"),
+            format!("{explicit}(A;OI;FA;;;{USER})"),
+            format!("{explicit}(D;;FW;;;{USER})"),
+        ] {
+            assert!(!accepts(&acl, Policy::StoreFile));
+        }
+    }
+
+    #[test]
     fn reject_untrusted_trustees_wrong_owner_denials_and_empty_acls() {
         for who in ["WD", "BU", "AU", "S-1-5-21-1-2-3-1002"] {
             let acl = format!("O:{USER}D:(A;;FA;;;{USER})(A;;FR;;;{who})(A;;FA;;;SY)");
@@ -187,6 +210,7 @@ mod tests {
             format!("O:{USER}D:P(A;OI;FA;;;{USER})"),
             format!("O:{USER}D:P(A;OICI;FR;;;{USER})"),
             format!("O:{USER}D:P(A;OICI;FA;;;{USER})(A;OICI;FA;;;SY)"),
+            format!("O:{USER}D:P(A;OICI;FA;;;{USER})(A;OICI;FA;;;{USER})"),
         ] {
             assert!(!accepts(&acl, Policy::Directory));
         }
