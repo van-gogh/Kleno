@@ -49,7 +49,7 @@ try {
     $PSNativeCommandUseErrorActionPreference=$false # Capture nonzero exit codes before failing.
     for ($i=0; $i -lt $cases.Count; $i++) {
         $case=$cases[$i]
-        $lines=@(& "$PSScriptRoot/executor.exe" --ignored --exact $case --test-threads=1 --format pretty 2>&1)
+        $lines=@(& "$PSScriptRoot/executor.exe" --ignored --exact $case --test-threads=1 --format pretty --color never 2>&1)
         $code=$LASTEXITCODE
         foreach ($line in $lines) {
             if ("$line" -cmatch '\bstage=(sandbox|register|proof|disable|restore) HRESULT=0x[0-9A-F]{8}\b') {

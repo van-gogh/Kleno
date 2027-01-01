@@ -29,7 +29,8 @@ fn guest_ntfs() -> Result<()> {
         "#,
         ])
         .current_dir(root)
-        .status()?;
+        .output()?
+        .status;
     assert!(status.success());
     let original = source.join("sample.tmp");
     fs::write(&original, b"original")?;
@@ -57,7 +58,8 @@ fn guest_ntfs() -> Result<()> {
     let status = Command::new("cmd.exe")
         .args(["/d", "/c", "mklink", "/J", "junction", "source"])
         .current_dir(root)
-        .status()?;
+        .output()?
+        .status;
     assert!(status.success());
     ticket.original = root.join(r"junction\sample.tmp").to_str().unwrap().into();
     assert!(matches!(
