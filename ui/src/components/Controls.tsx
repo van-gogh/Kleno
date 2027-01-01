@@ -32,10 +32,10 @@ export function Path({ path, compact=false }: { path: string, compact?:boolean }
       {status === "已复制" ? <Check /> : <Copy />}{status}</button>}</div>
 }
 
-export function Filter({ value, change, placeholder }: {
-  value:string, change:(s:string)=>void, placeholder:string
+export function Filter({ value, change, placeholder, label=placeholder }: {
+  value:string, change:(s:string)=>void, placeholder:string, label?:string
 }) {
-  return <label className="search"><Search /><input type="search" value={value} aria-label={placeholder}
+  return <label className="search"><Search /><input type="search" value={value} aria-label={label}
     placeholder={placeholder} onChange={e => change(e.target.value)} /></label>
 }
 
@@ -77,11 +77,20 @@ export function useElapsed(start = 0) {
     time:[Math.floor(seconds/60),seconds%60].map(t => String(t).padStart(2,"0")).join(":") }
 }
 
-export function Waiting({ scan }: { scan:Scan }) {
+export function Waiting({ scan, disk=false }: { scan:Scan, disk?:boolean }) {
   const { slow, skeleton } = useElapsed(scan.start)
-  return <div className="waiting"><div className="row" role="status">
-    <i className="dot"/>{slow ? "读取仍在进行，可停止等待" : "正在读取"}
-    <button onClick={scan.stop}>停止等待</button></div>{skeleton && <div className="skeleton"/>}</div>
+  return <div className="waiting">
+    <div className="row" role="status">
+      <i className="dot"/>{slow ? "读取仍在进行，可停止等待" : "正在读取"}
+      <button className="secondary" onClick={scan.stop}>停止等待</button>
+    </div>
+    {skeleton && <>
+      {disk && <div aria-hidden="true" className="rank-placeholder"/>}
+      <div className="skeleton" aria-hidden="true">
+        {Array.from({ length:disk ? 5 : 6 },(_,i) => <span key={i}/>)}
+      </div>
+    </>}
+  </div>
 }
 
 export function Feedback({ scan, retry=false }: { scan:Scan, retry?:boolean }) {
@@ -91,7 +100,7 @@ export function Feedback({ scan, retry=false }: { scan:Scan, retry?:boolean }) {
     {failed ? "读取失败，请重试" : "已停止等待，后台读取可能继续，本次结果将忽略"}
     {scan.stale && " · 上次结果已失效，仅供查看"}
     {scan.pending ? " · 上次请求仍在后台，请稍后重试" :
-      retry && <button onClick={scan.run}>重试</button>}
+      retry && <button className="secondary" onClick={scan.run}>重试</button>}
   </div>
 }
 

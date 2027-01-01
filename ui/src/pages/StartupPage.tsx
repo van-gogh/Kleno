@@ -29,7 +29,8 @@ export function StartupPage({ data,selection,filters,reset }: {
             <Pick item={item} selection={selection}/><Monogram name={a.name}/>
             <button className="name" data-detail aria-expanded={active===i} onClick={() => setActive(active===i?undefined:i)}>
               <b>{item.name}</b><small>{[label,a.publisher,a.displayCommand].filter(Boolean).join(" · ")}</small></button>
-            <span className="restriction">{reason || "可加入核对"}{a.requiresAdmin && <Admin/>}</span>
+            <span className="restriction">{reason==="已停用"?"仅启用项可核对":reason || "可加入核对"}
+              {a.requiresAdmin && <Admin/>}</span>
             <span className="run-state"><i className={a.enabled?"on":""}/>{a.enabled?"已启用":"已停用"}</span>
           </div>
           {active===i && <section className="detail">

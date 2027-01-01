@@ -78,7 +78,7 @@ export function catalog(clean?: CleanScanSnapshot, uninstall?: UninstallScanSnap
   const apps = uninstall?.apps.map(application) ?? []
   const parents = new Map<string, string>()
   for (const app of apps) parents.set(app.id, !app.id?.trim() || parents.has(app.id)
-    ? "父应用身份冲突或缺失" : "关联应用" + app.reason)
+    ? "父应用身份冲突或缺失" : "关联应用 · " + app.reason)
   const leftover = (row: UninstallScanSnapshot["leftovers"][number]) =>
     candidate(row.candidate, parents.get(row.appId) ?? "未匹配父应用")
   const rows = [

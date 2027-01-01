@@ -39,6 +39,12 @@
 .advice article { padding:18px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
 .advice p { margin:8px 0 }
 .advice summary,.stage summary { color:var(--blue); margin:10px auto }
+.stage.with-log { gap:6px; padding-bottom:36px }
+.stage.with-log:not(.summary) { --gap:32px }
+.stage.with-log .feedback { padding:0 24px }
+.stage.with-log details,.advice details { scroll-margin-block:12px 32px }
+.stage.with-log summary { margin:2px auto 6px }
+.stage.with-log .check-log { text-align:left }
 @media(max-height:760px),(max-width:1100px) {
   .hero { --cy:calc(300px - var(--header)); --d:164px; --gap:48px }
   .stage.checking { --gap:16px }

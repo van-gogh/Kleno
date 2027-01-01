@@ -13,7 +13,7 @@ import type { Scan } from "../components/useSnapshots"
 export function DiskPage({ scan }: { scan:Scan<"disk"> }) {
   return <section className="disk">
     <div className="disk-brand"><OpticalOrb tone="amber"/></div>
-    {scan.status==="busy"?<div className="map-side"><Waiting scan={scan}/></div>:
+    {scan.status==="busy"?<Waiting scan={scan} disk/>:
       scan.data?<Explorer key={scan.version} scan={scan} nodes={scan.data.nodes}/>:
         <div className="map-side"><Feedback scan={scan} retry/></div>}
   </section>
@@ -107,7 +107,7 @@ function Explorer({ nodes,scan }: { nodes:DiskNode[],scan:Scan<"disk"> }) {
           onChange={v => { setMetric(v as Metric); setLimit(80); hover(undefined) }}/>
         <button aria-label="刷新" disabled={scan.pending} onClick={scan.run}><RefreshCw/></button>
       </div>
-      <Feedback scan={scan}/>
+      <Feedback scan={scan} retry/>
       <div className="map-box">
         {level.tiles.length?<Treemap tiles={level.tiles} active={current} hover={hover} open={t => open(t.node)}/>:
           <Empty>{!nodes.length?"本次未返回目录节点":!level.ranked.length?"未返回直属项目":"无有效面积，请切换统计口径"}</Empty>}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { RefreshCw } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Feedback, Filter, RefreshNote, Tabs, Waiting } from "../components/Controls"
 import { CustomSelect } from "../components/CustomSelect"
 import { sources, startupSources } from "../components/review"
@@ -15,6 +15,14 @@ export function SoftwarePage({ segment,change,selection,uninstall,startup }: {
   segment:Segment, change:(s:Segment)=>void, selection:Selection, uninstall:Scan<"uninstall">, startup:Scan<"startup">
 }) {
   const start = segment==="startup"
+  const [narrow,setNarrow] = useState(() => matchMedia("(max-width:1039px)").matches)
+  useEffect(() => {
+    const media = matchMedia("(max-width:1039px)")
+    const resize = () => setNarrow(media.matches)
+    media.addEventListener("change",resize)
+    return () => media.removeEventListener("change",resize)
+  },[])
+  const searchLabel = start?"搜索启动项、来源或目标":"搜索应用、发布商或位置"
   const [filters,set] = useState({ startup:initial(true), uninstall:initial(false) })
   const current = filters[segment]
   const scan = start ? startup : uninstall
@@ -30,7 +38,7 @@ export function SoftwarePage({ segment,change,selection,uninstall,startup }: {
       {start && <CustomSelect label="启用状态" options={["全部状态","已启用","已停用"]}
         value={current.status} onChange={status => update({status})}/>}
       <CustomSelect label="排序" options={[initial(start).order,"按名称"]} value={current.order} onChange={order => update({order})}/>
-      <Filter placeholder={start?"搜索启动项、来源或目标":"搜索应用、发布商或位置"} value={current.query}
+      <Filter label={searchLabel} placeholder={narrow?(start?"搜索启动项":"搜索应用"):searchLabel} value={current.query}
         change={query => update({query})}/>
       <button aria-label="刷新" title="刷新" disabled={scan.pending} onClick={scan.run}><RefreshCw/></button>
     </div>

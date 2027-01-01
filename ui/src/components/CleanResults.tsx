@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useLayoutEffect, useRef, useState } from "react"
-import { Boxes, ChevronDown, ChevronLeft, ChevronRight, Folder, Globe, Hammer, History, Package, RefreshCw, X } from "lucide-react"
+import { Boxes, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Folder, Globe, Hammer, History, Package, RefreshCw, X } from "lucide-react"
 import { Empty, Feedback, Filter, Pick, RefreshNote, Risk } from "./Controls"
 import { CandidateDetail } from "./CandidateDetail"
 import { bytes, candidate, matches, risks } from "./review"
@@ -92,7 +92,8 @@ export function CleanResults({ scan,selection,model,full,close,confirm }: {
                   <span>{bytes(c.size.allocatedBytes)}</span>
                   <span className="logical">{bytes(c.size.logicalBytes)}</span>
                   <span>{bytes(c.size.reclaimableBytes)}{reason && "（受限）"}</span>
-                  <button onClick={toggle}>{key===active?"收起":"详情"}<ChevronDown/></button>
+                  <button onClick={toggle} aria-expanded={key===active}>
+                    {key===active?<>收起<ChevronUp/></>:<>详情<ChevronDown/></>}</button>
                 </div>
                 {key===active && full && <CandidateDetail item={c} reason={reason} stale={scan.stale}/>}
               </div>

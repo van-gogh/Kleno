@@ -37,6 +37,17 @@
 footer { min-height:76px; border-top:1px solid var(--line); font-size:13px }
 footer .row { gap:16px; flex-wrap:wrap }
 .software { padding:6px 36px 24px }
+.software .waiting { width:100%; min-height:0; display:flex; flex-direction:column; gap:8px }
+.software .skeleton { overflow:hidden }
+.software .skeleton span { display:flex; align-items:center; gap:16px; padding:0 40px 0 44px;
+  height:60px; border-bottom:1px solid var(--line);
+  background:linear-gradient(#ffffff0b 0 0) right 18% center / 10% 10px no-repeat }
+.software .skeleton span::before { content:""; width:32px; height:32px; background:#ffffff10; border-radius:10px }
+.software .skeleton span::after { content:""; width:30%; height:28px;
+  background:linear-gradient(#ffffff10 0 0) top left / 54% 11px no-repeat,
+    linear-gradient(#ffffff09 0 0) bottom left / 87% 8px no-repeat }
+.software .skeleton span:nth-child(even)::after { width:23% }
+.software .feedback { margin:6px 0 12px }
 .toolbar { flex-wrap:wrap }
 .hint { font-size:12px; min-height:28px; padding-left:6px }
 .app-row { grid-template-columns:44px 48px minmax(0,1fr) 130px 138px 230px 120px; min-height:60px }

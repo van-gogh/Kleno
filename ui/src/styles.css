@@ -52,12 +52,16 @@ h1:focus,main:focus,[tabindex="-1"]:focus:not(button) { outline:0; box-shadow:no
 .high,[role="alert"] { color:#ff9d9d }
 .path { color:var(--muted); min-width:0 }
 .path button { flex:none }
-.empty,.boot,.waiting { color:var(--muted); text-align:center; justify-content:center; margin:60px auto }
-.empty,.waiting { display:flex; align-items:center; flex-direction:column; gap:14px }
+.empty,.boot { color:var(--muted); text-align:center; justify-content:center; margin:60px auto }
+.empty { flex-direction:column; gap:14px }
 .empty svg.lucide { width:28px; height:28px; opacity:.72 }
-.empty button,.feedback button { color:var(--blue) }
+.empty button { color:var(--blue) }
 .feedback { justify-content:center; font-size:13px; flex-wrap:wrap }
-.skeleton { width:90%; height:190px; border-radius:10px; background:repeating-linear-gradient(#ffffff06 0 48px,transparent 48px 64px) }
+.waiting .row { min-height:44px; justify-content:center; color:var(--muted); font-size:13px }
+button.secondary { border-radius:20px; background:#ffffff12; color:var(--text); font-size:13px; padding:0 16px;
+  border:1px solid #ffffff16; margin-left:6px }
+button.secondary:enabled:hover,button.secondary:focus-visible { background:#ffffff20 }
+button.secondary:enabled:active { background:#ffffff2b }
 .search { background:#ffffff0b; border-radius:18px; padding:0 12px; height:34px; width:220px; color:var(--muted) }
 .search input { background:none; color:var(--text); width:100%; min-width:0; border:0; padding:0; outline:0; box-shadow:none }
 .search input::placeholder { color:#aeb3bd }

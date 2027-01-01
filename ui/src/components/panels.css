@@ -18,5 +18,10 @@ dialog section { margin:12px 0 20px }
 .entry { padding:12px 0; border-bottom:1px solid var(--line); font-size:13px; color:var(--muted) }
 .entry b { font-size:15px; color:var(--text) }
 .entry .inline { flex:none }
-.notices pre { white-space:pre-wrap; color:#d9dae0; background:#0002; padding:14px; border-radius:12px }
+.notices:has([role="alert"]) { width:min(440px,100vw - 80px); height:fit-content; padding-bottom:28px }
+.notices [role="alert"] { justify-content:space-between; padding-top:6px }
+.notices pre { white-space:pre-wrap; color:#d9dae0; background:#0002; padding:14px 14px 20px; border-radius:12px;
+  scrollbar-gutter:stable; scrollbar-color:#ffffff63 transparent }
+.recovery-empty { display:grid; place-items:center }
+.recovery-empty .empty { margin:0 }
 @media(max-width:1100px) { dialog.drawer { width:440px } }
