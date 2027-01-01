@@ -2,6 +2,36 @@
 use super::*;
 use serde_json::{from_value, json, to_value};
 
+#[test]
+fn restore_rejects_empty_or_duplicate_items_before_verification() {
+    let id = CandidateId("a".into());
+    let issue = |items| RestorePlan::issue(ScanGeneration(1), PlanVersion(2), items, |_| panic!());
+    assert_eq!(issue(vec![]).unwrap_err(), "empty history plan");
+    assert_eq!(
+        issue(vec![id.clone(), id]).unwrap_err(),
+        "duplicate history plan item"
+    );
+}
+
+#[test]
+fn purge_rejects_failed_verification() {
+    let items = vec![CandidateId("a".into())];
+    let result = PurgePlan::issue(ScanGeneration(1), PlanVersion(2), items, |_| false);
+    assert_eq!(result.unwrap_err(), "history plan verification failed");
+}
+
+#[test]
+fn rollback_preserves_verified_items_and_versions() {
+    let items = vec![CandidateId("b".into()), CandidateId("a".into())];
+    let plan = RollbackPlan::issue(ScanGeneration(1), PlanVersion(2), items.clone(), |ids| {
+        ids == items.as_slice()
+    })
+    .unwrap();
+    assert_eq!(plan.generation(), ScanGeneration(1));
+    assert_eq!(plan.version(), PlanVersion(2));
+    assert_eq!(plan.ids(), items.as_slice());
+}
+
 fn candidate() -> CandidateItem {
     CandidateItem::new(CandidateId("c1".into()), ModuleKind::Clean, "Cache".into())
 }

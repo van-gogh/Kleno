@@ -109,24 +109,42 @@ enum ConfirmedKind {
     HighRisk,
 }
 
-// Only the backend's future verified history flow may mint these plans.
 macro_rules! history_plan {
     ($name:ident) => {
         #[doc = concat!("\n```compile_fail\nuse kleno_domain::*;\nlet _ = ", stringify!($name),
-            " { generation: ScanGeneration(1), version: PlanVersion(1), ids: vec![] };\n```")]
+            " { generation: ScanGeneration(1), version: PlanVersion(1), items: vec![] };\n```")]
         #[doc = concat!("\n```compile_fail\nlet _ = serde_json::from_str::<kleno_domain::",
             stringify!($name), ">(\"{}\");\n```")]
         #[derive(Debug)]
         pub struct $name {
             generation: ScanGeneration,
             version: PlanVersion,
-            ids: Vec<CandidateId>,
+            items: Vec<CandidateId>,
         }
 
         impl $name {
+            /// The backend must verify every item against its history.
+            pub fn issue(
+                generation: ScanGeneration,
+                version: PlanVersion,
+                items: Vec<CandidateId>,
+                verified: impl FnOnce(&[CandidateId]) -> bool,
+            ) -> Result<Self, &'static str> {
+                if items.is_empty() {
+                    return Err("empty history plan");
+                }
+                let mut seen = HashSet::new();
+                if items.iter().any(|id| !seen.insert(id)) {
+                    return Err("duplicate history plan item");
+                }
+                if !verified(&items) {
+                    return Err("history plan verification failed");
+                }
+                Ok(Self { generation, version, items })
+            }
             pub fn generation(&self) -> ScanGeneration { self.generation }
             pub fn version(&self) -> PlanVersion { self.version }
-            pub fn ids(&self) -> &[CandidateId] { &self.ids }
+            pub fn ids(&self) -> &[CandidateId] { &self.items }
         }
     };
 }
