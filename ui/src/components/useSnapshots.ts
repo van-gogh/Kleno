@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ipc, preview } from "../lib/ipc"
 import { catalog } from "./review"
-import { requestGate, retain } from "./request"
+import { needsPreview, requestGate, retain } from "./request"
 
 const example = () => import("./examples")
 const reads = {
@@ -22,11 +22,15 @@ type Slot<K extends Source> = {
   status?: "busy" | "failed" | "stopped" | "done"
   pending?: boolean
   removed?: number
+  warning?:number
+  invalid?:boolean
   events: Event[]
 }
 type State = { [K in Source]: Slot<K> }
 export type Scan<K extends Source = Source> = Slot<K> & {
   run: () => void
+  proceed:()=>void
+  dismiss:()=>void
   stop: () => void
   stale: boolean
   count: number
@@ -37,12 +41,14 @@ export function useSnapshots() {
   const gates = useRef({ clean: requestGate(), startup: requestGate(), uninstall: requestGate(), disk: requestGate() })
   const [state, setState] = useState<State>({ clean:{events:[]}, uninstall:{events:[]},
     startup:{events:[]}, disk:{events:[]} })
+  const [elapsed,setElapsed] = useState<number>()
   const [ids, select] = useState(new Set<string>())
   const rules = useMemo(() => catalog(state.clean.data, state.uninstall.data, state.startup.data,
-    (Object.keys(state) as Source[]).filter(k => state[k].status !== "done")), [state])
+    (Object.keys(state) as Source[]).filter(k => state[k].status !== "done")),
+    [state.clean.data,state.clean.status,state.uninstall.data,state.uninstall.status,state.startup.data,state.startup.status])
   const selected = useMemo(() => retain(ids, rules.available), [ids, rules])
   useEffect(() => { if (selected.size !== ids.size) select(selected) }, [ids, selected])
-  const items = [...selected].map(id => rules.available.get(id)!)
+  const items = useMemo(()=>[...selected].map(id => rules.available.get(id)!),[selected,rules])
   function toggle(id: string) {
     if (!rules.available.has(id)) return
     select(prev => {
@@ -59,19 +65,22 @@ export function useSnapshots() {
     function update(change: (s: Slot<K>) => Partial<Slot<K>>) {
       setState(prev => ({ ...prev, [key]: { ...prev[key], ...change(prev[key]) } }))
     }
-    async function run() {
+    const dismiss = () => update(()=>({warning:undefined}))
+    async function startRead(confirmed?:number) {
+      if (needsPreview(count,confirmed)) { update(()=>({warning:count})); return }
       const version = gate.begin()
       if (!version) return
       const start = performance.now()
       const first = key === "startup" ? [event("已请求启动项快照")] : []
       select(prev => new Set([...prev].filter(id => rules.available.get(id)?.source !== key)))
-      update(() => ({ start, owner, pending:true, status:"busy", events:first, removed:count }))
+      update(() => ({ start, owner, pending:true, warning:undefined, invalid:false, status:"busy", events:first, removed:count }))
       try {
         const data = await reads[key]()
         if (!gate.finish(version)) { update(() => ({ pending:false })); return }
+        setElapsed(Math.round(performance.now()-start))
         const result = event("suggestions" in data ? "已收到 " + data.suggestions.length + " 条建议" : "")
         update(() => ({ data: data as Slot<K>["data"], version, status:"done", pending:false,
-          received:result.time, events:first.length ? [...first, result] : [] }))
+          removed:undefined, received:result.time, events:first.length ? [...first, result] : [] }))
       } catch {
         if (!gate.finish(version)) { update(() => ({ pending:false })); return }
         const failure = event("读取失败")
@@ -84,9 +93,22 @@ export function useSnapshots() {
       const stopped = event("已停止等待，结果将忽略")
       update(s => ({ status:"stopped", events:[...s.events, stopped] }))
     }
-    return { ...slot, count, run, stop, stale:!!slot.data && slot.status !== "done" }
+    return { ...slot, count, run:()=>void startRead(), proceed:()=>void startRead(slot.warning),dismiss, stop, stale:!!slot.data && slot.status !== "done" }
   }
-  return { source, selection:{ ...rules, toggle, selected, items, clear:() => select(new Set()) } }
+  function invalidate(sources:string[]) {
+    const keys=(Object.keys(state) as Source[]).filter(k=>sources.includes(k) || sources.includes("all"))
+    if (!keys.length) return
+    for (const k of keys) gates.current[k].stop()
+    setState(prev=>{
+      const next={...prev}
+      for (const k of keys) if (prev[k].status)
+        Object.assign(next,{[k]:{...prev[k],status:"stopped",invalid:true,warning:undefined}})
+      return next
+    })
+    select(prev=>new Set([...prev].filter(id=>!keys.some(k=>k===rules.available.get(id)?.source))))
+  }
+  const ref = (item:typeof items[number]) => ({id:item.id,generation:state[item.source].data!.generation})
+  return { source, elapsed, invalidate, selection:{ ...rules, ref, toggle, selected, items, clear:() => select(new Set()) } }
 }
 
 export type Selection = ReturnType<typeof useSnapshots>["selection"]

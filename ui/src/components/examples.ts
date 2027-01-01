@@ -14,7 +14,7 @@ function size(mb: number) {
 export function cleanExample(): CleanScanSnapshot {
   const categories = ["临时文件","浏览器缓存","软件缓存","开发缓存","构建产物","隐私痕迹"]
   const rows: [string, string, number, number, CandidateItem["risk"]][] = [
-    ["Windows 临时文件","系统和应用运行时生成的临时数据",0,834,"low"],
+    ["用户临时文件","系统和应用运行时生成的临时数据",0,834,"low"],
     ["Microsoft Edge","网页图片与脚本缓存",1,624,"low"],
     ["应用缩略图","文件资源管理器的图片预览",2,228,"low"],
     ["npm 缓存","安装依赖时下载的软件包",3,1450,"medium"],
@@ -29,12 +29,12 @@ export function cleanExample(): CleanScanSnapshot {
     id: "clean"+i, module:"clean", displayName, displayPath: "C:\\Demo\\" + displayName, risk,
     size: { ...size(mb), reclaimableBytes: risk === "protected" ? 0 : size(mb).logicalBytes },
     selected:false, reversibility: risk === "protected" ? "readOnly" : "quarantine",
-    requiresAdmin: i === 0 || i === 6, protectedReason: risk === "protected" ? "系统组件受保护" : null,
+    requiresAdmin: i === 6, protectedReason: risk === "protected" ? "系统组件受保护" : null,
     evidence:[evidence], ruleVersion:"v1",
   }))
   return { generation:0, candidates, categories:categories.map((title,i) => {
     const list = candidates.filter((_,j) => rows[j][2] === i)
-    return { title, id:title, candidateIds:list.map(c => c.id), reclaimableBytes:list.reduce((s,c) => s+c.size.reclaimableBytes,0) }
+    return { title, id:["temp","browser","app","packages","build","privacy"][i], candidateIds:list.map(c => c.id), reclaimableBytes:list.reduce((s,c) => s+c.size.reclaimableBytes,0) }
   }) }
 }
 
@@ -64,7 +64,7 @@ export function startupExample(): StartupScanSnapshot {
   const items: StartupScanSnapshot["items"] = ["云盘同步","更新助手","便签","系统维护","邮件"].map((name,i) => ({
     name, id:"start"+i, source:(["hkcuRun","hklmRun","startupFolder","scheduledTask","storeTask"] as const)[i],
     enabled:i!==2, publisher:"Demo", displayCommand:"C:\\Demo\\" + name + ".exe", requiresAdmin:i===1,
-    controlState:"unknown", backupId:null, canToggle:false,
+    controlState:i===2?"disabledByKleno":i===3?"taskEnabled":i===4?"unknown":"configured", backupId:i===2?"backup2":null, canToggle:i===0,
     protectedReason:i===3 ? "系统维护任务受保护" : null,
   }))
   return { generation:0, items, suggestions:[
@@ -106,8 +106,8 @@ export function monitorExample(): MonitorSnapshot {
         memoryTotalBytes:MB*16384,diskReadBytesPerSec:MB*wave(t/3),diskWriteBytesPerSec:MB*wave(t)/3,
         networkRxBytesPerSec:MB*wave(t/2)/5,networkTxBytesPerSec:MB*wave(t/4)/8 }
     }),
-    processes:["Code","msedge","explorer","SearchHost","RuntimeBroker","dwm","System","Kleno"].map((name,i) => ({
-      pid:452+i*972,name:name+".exe",cpuPercent:wave(now+i)/(i+3),memoryBytes:MB*(504-i*60),
+    processes:["Code","msedge","explorer","SearchHost","RuntimeBroker","dwm","System","Kleno","Notes","Terminal","ShellHost","Search","Cloud","Mail","Clock","TextInputHost","Photos","Music","Settings","Demo"].map((name,i) => ({
+      pid:452+i*972,name:name+".exe",cpuPercent:wave(now+i)/(i+3),memoryBytes:MB*(504-i*24),
       executablePath:"C:\\Demo\\"+name+".exe",
     })),
   }

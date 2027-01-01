@@ -60,3 +60,10 @@ export function inside(x:number,y:number,box:{x0:number,x1:number,y0:number,y1:n
   if (r<=0) return false
   return Math.hypot(Math.max(x0+r-x,0,x-x1+r),Math.max(y0+r-y,0,y-y1+r))<=r
 }
+
+export function luminance(color:string) {
+  const [r,g,b]=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255)
+    .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  return .2126*r+.7152*g+.0722*b
+}
+export const ink=new Map(colors.map(color=>[color,luminance(color)>.179?"#000000":"#ffffff"]))

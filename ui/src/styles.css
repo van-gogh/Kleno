@@ -5,16 +5,23 @@
 @import "./pages/lists.css";
 @import "./pages/disk.css";
 @import "./pages/monitor.css";
+@import "./pages/settings.css";
 
 :root {
   font:14px/22px "Segoe UI Variable","Microsoft YaHei UI",sans-serif;
   color-scheme:dark; background:#0d111c; color:#f5f7fa;
   font-variant-numeric:tabular-nums;
+  --glint:inset 0 1px 0 rgba(255,255,255,.06);
   --text:#f5f7fa; --muted:#bcc1cd; --blue:#89c4ff; --warn:#f4be76;
   --line:#ffffff10; --soft:#ffffff10; --hover:#ffffff15;
   --ease:cubic-bezier(.2,.7,.2,1); --header:80px;
 }
-* { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:#ffffff38 transparent }
+* { box-sizing:border-box }
+@media (forced-colors:none) and (prefers-contrast:no-preference) and (pointer:fine) {
+  ::-webkit-scrollbar { width:6px; height:6px }
+  ::-webkit-scrollbar-thumb { background:#ffffff40; border-radius:6px }
+  ::-webkit-scrollbar-thumb:hover { background:#ffffff70 }
+}
 body,h1,h2,h3,p,pre { margin:0 }
 body { overflow:hidden }
 h1,h2 { font-size:22px; line-height:30px; font-weight:600 }
@@ -40,7 +47,8 @@ button.primary:enabled:hover { background:#eff3f8 }
 button.primary:disabled { background:#ffffff20; color:var(--muted) }
 .soft,.tabs { background:var(--soft); border-radius:24px }
 .link { color:var(--blue); border-radius:18px }
-:focus-visible { outline:2px solid #99d0ff; outline-offset:3px; box-shadow:0 0 0 2px #121827 }
+:focus-visible { outline:2px solid #a3d2ff; outline-offset:1px; box-shadow:0 0 0 4px #85bdff20 }
+:focus:not(:focus-visible) { outline:none }
 h1:focus,main:focus,[tabindex="-1"]:focus:not(button) { outline:0; box-shadow:none }
 [hidden] { display:none!important }
 .push { margin-left:auto }
@@ -65,13 +73,13 @@ button.secondary:enabled:active { background:#ffffff2b }
 .search { background:#ffffff0b; border-radius:18px; padding:0 12px; height:34px; width:220px; color:var(--muted) }
 .search input { background:none; color:var(--text); width:100%; min-width:0; border:0; padding:0; outline:0; box-shadow:none }
 .search input::placeholder { color:#aeb3bd }
-.search:focus-within { outline:2px solid #99d0ff; outline-offset:2px }
+.search:has(input:focus-visible) { outline:2px solid #99d0ff; outline-offset:2px }
 .choice { position:relative; flex:none }
 .choice summary { color:var(--muted); font-size:13px; max-width:160px }
 .choice summary::-webkit-details-marker { display:none }
 .choice>div,.menu {
-  z-index:10; position:absolute; right:0; top:calc(100% + 8px); background:#222632;
-  padding:6px; border-radius:16px; border:1px solid var(--line); box-shadow:0 16px 46px #0006;
+  z-index:10; position:absolute; right:0; top:calc(100% + 8px); background:var(--surface,#222632f5);
+  padding:6px; border-radius:16px; border:1px solid var(--line); box-shadow:var(--glint);
   min-width:158px; max-width:300px; max-height:45vh; overflow:auto; animation:enter .12s var(--ease);
 }
 .choice button,.menu button { width:100%; justify-content:flex-start; min-height:36px; white-space:normal; overflow-wrap:anywhere; text-align:left }
@@ -88,3 +96,34 @@ button.secondary:enabled:active { background:#ffffff2b }
   *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
   button:enabled:active { transform:none }
 }
+
+.shell[data-theme=optimize] { --surface:#292a2df5 }
+.shell[data-theme=software] { --surface:#302528f5 }
+.shell[data-theme=disk] { --surface:#332920f5 }
+.shell[data-theme=monitor] { --surface:#2c2920f5 }
+.metric,.group-head,.settings-card,dialog:not(.drawer),.node-menu { box-shadow:var(--glint) }
+.reduce *,.reduce *::before,.reduce *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+.reduce button:enabled:active { transform:none }
+@media (forced-colors:active) {
+  :root { --glint:none }
+  .shell .dock,.shell:has(dialog[open],.menu,.choice[open]) .dock,.menu,.choice>div,.node-menu,.metric,.settings-card,dialog,.group-head {
+    backdrop-filter:none; background:Canvas; border:1px solid CanvasText
+  }
+  :focus-visible,.search:has(input:focus-visible) { outline:2px solid Highlight; box-shadow:none }
+  button[aria-pressed=true] { border:2px solid Highlight }
+  .dock i { display:none }
+}
+
+.shell:has(.node-menu) .dock { backdrop-filter:none }
+:where(.choice>div,.menu,.node-menu) { border-top-color:transparent }
+.risk { display:inline-flex; align-items:center; vertical-align:middle; gap:4px }
+.risk svg.lucide { width:14px; height:14px }
+.capacity { display:inline-flex; align-items:baseline; justify-content:flex-end; gap:.45ch; font-size:14px; font-weight:600 }
+.capacity>span { width:3.2ch; text-align:left; font-weight:400; font-size:13px }
+.logical .capacity { font-weight:400 }
+.limits button { display:inline-flex }
+.path { flex-wrap:wrap }
+.path>code:first-child { min-width:0; max-width:calc(100% - 42px) }
+.copy { width:32px; height:32px }
+.manual { display:block; flex-basis:100%; background:#0003; user-select:all; padding:8px; white-space:pre-wrap }
+.path:has(.manual)>code:first-child { display:none }

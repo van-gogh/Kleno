@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ipc } from "../lib/ipc"
+import { modeName } from "./policy"
 import type { AppInfo } from "../types/kleno"
 import { Panel, type PanelProps } from "./Panel"
 import { useElapsed } from "./Controls"
@@ -8,7 +9,7 @@ import { useElapsed } from "./Controls"
 export function About({ info,onClose }: PanelProps & { info?:AppInfo }) {
   return <Panel title="关于 Kleno" onClose={onClose} kind="about">
     <p>版本　{info?.version || "未读取"}</p>
-    <p>当前模式　只读{info?.readOnly!==true && "（宿主只读标记未确认）"}</p>
+    <p>当前模式　{modeName(info)}</p>
   </Panel>
 }
 
@@ -31,7 +32,7 @@ function NoticeText({ text }: { text:string }) {
 export function NoticesModal({ onClose }: PanelProps) {
   const [start,retry] = useState(() => performance.now())
   const [text,setText] = useState<string>()
-  const { slow } = useElapsed(text==null?start:0)
+  const { slow } = useElapsed(text==null?start:0,"slow")
   useEffect(() => {
     let live = true
     void ipc.getNotices().then(t => { if (live) setText(t) },() => { if (live) setText("") })

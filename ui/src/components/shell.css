@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-.shell { isolation:isolate; height:100dvh; overflow:auto; min-width:0 }
+.shell { isolation:isolate; height:100dvh; overflow:clip; min-width:0 }
 .sky { position:fixed; inset:0; z-index:-2; background:
   radial-gradient(ellipse 65% 76% at 50% 22%,#ffffff0a,transparent),
   linear-gradient(var(--top),var(--bottom) 86%) }
@@ -25,8 +25,8 @@ header { height:var(--header); position:relative; display:flex; align-items:cent
 .mark i { right:5px; top:10px; width:4px; height:4px; border-radius:50%; background:#fff }
 .menu { left:0; width:224px; right:auto }
 .menu button { gap:12px }
-.menu button:nth-child(3) { margin-top:9px; position:relative }
-.menu button:nth-child(3)::before { content:""; position:absolute; left:8px; right:8px; top:-5px; height:1px; background:var(--line) }
+.menu .divider { margin-top:9px; position:relative }
+.menu .divider::before { content:""; position:absolute; left:8px; right:8px; top:-5px; height:1px; background:var(--line) }
 .dock {
   --step:75px; display:flex; gap:5px; width:378px; height:42px; padding:4px;
   position:absolute; left:50%; top:20px; transform:translateX(-50%);
@@ -36,13 +36,27 @@ header { height:var(--header); position:relative; display:flex; align-items:cent
 .dock i { position:absolute; width:var(--step); height:34px; transition:transform .19s var(--ease) }
 .dock i::after { position:absolute; content:""; inset:0 5px 0 0; border-radius:20px; background:white }
 .dock button { position:relative; flex:1; border-radius:20px; color:#cdd0d8; font-weight:500; transition:color .19s }
-.dock button[aria-pressed=true] { color:#14161d; font-weight:600 }
-.dock button:active { background:#ffffff1f }
-main { height:calc(100dvh - var(--header)) }
+.dock button[aria-pressed=true] { color:#14161d }
+.dock button:enabled:active { transform:none }
+.shell:has(.menu,.choice[open],dialog[open]) .dock { backdrop-filter:none; background:#282a32 }
+main { min-width:0; min-height:0; overflow:auto; height:calc(100dvh - var(--header)) }
 .full main { height:100dvh }
-.page { height:100%; animation:enter .18s var(--ease) }
+.page { height:100%; animation:fade .18s var(--ease) }
 @media(max-width:1100px),(max-height:740px) {
   header { padding:0 20px }
   .dock { --step:67px; top:13px; width:338px }
 }
 @media(max-width:1039px) { .mode-text { display:none } }
+
+.shell.full>.brand { position:absolute; top:16px; left:36px; z-index:5 }
+.full .results-head { padding-left:46px }
+@media(max-width:1160px),(max-height:740px) {
+  .shell.full>.brand { top:13px; left:20px }
+}
+@media(max-width:850px) {
+  .shell.full>.brand { left:8px; top:7px }
+  header .mode>span { display:none }
+  header .row { gap:0 }
+}
+
+.inactive .sky.in { animation:none }

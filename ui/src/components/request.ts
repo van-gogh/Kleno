@@ -21,3 +21,7 @@ export function requestGate() {
 export function retain(ids: Set<string>, available: ReadonlyMap<string, unknown>) {
   return new Set([...ids].filter(id => available.has(id)))
 }
+
+export function needsPreview(count:number,confirmed:number|undefined) {
+  return count>0 && confirmed!==count
+}

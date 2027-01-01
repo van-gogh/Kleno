@@ -24,9 +24,9 @@ test("source expiration, default zero and conflict revalidation", () => {
   row.selected = true
   const current = catalog(c, undefined, s)
   assert.equal(retain(new Set(),current.available).size,0)
-  const picks = new Set([row.id,"start1"])
+  const picks = new Set([row.id,"start0"])
   const next = catalog(c, undefined, s, ["clean"])
-  assert.deepEqual([...retain(picks,next.available)],["start1"])
+  assert.deepEqual([...retain(picks,next.available)],["start0"])
   assert.equal(eligible([candidate(row),candidate({...row,displayPath:"other"})]).size,0)
   s.items[0].id = row.id
   assert.equal(catalog(c,undefined,s).available.has(row.id),false)

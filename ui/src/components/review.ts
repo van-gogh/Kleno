@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { CandidateItem, InstalledApp, StartupItem, RiskLevel, CleanScanSnapshot,
+import type { ActionKind, CandidateItem, InstalledApp, StartupItem, RiskLevel, CleanScanSnapshot,
   StartupScanSnapshot, UninstallScanSnapshot } from "../types/kleno"
 
 export const risks = { low: "低风险", medium: "中风险", high: "高风险", protected: "受保护" }
@@ -12,6 +12,7 @@ export const methods = {
 }
 
 export interface Review {
+  action: ActionKind
   id: string
   name: string
   path: string
@@ -28,9 +29,10 @@ export interface Review {
 
 export function candidate(c: CandidateItem, parentBlock?: string | null): Review {
   const reason = [c.protectedReason,parentBlock].filter(Boolean).join(" · ") || (c.risk === "protected" ? "受保护项目" :
-    c.risk === "high" ? "高风险，仅查看" : c.reversibility === "readOnly" ? "规则仅允许查看" :
-    c.module !== "clean" || !c.displayPath?.trim() ? "无法核实候选身份" : null)
-  return { id: c.id, name: c.displayName, path: c.displayPath, risk: c.risk, reason,
+    c.reversibility !== "quarantine" ? "规则仅允许查看" :
+    c.requiresAdmin ? "系统级，仅查看" :
+    c.module !== "clean" || !c.displayPath?.trim() || c.size.isCloudPlaceholder || c.size.isReparsePoint ? "无法核实候选身份" : null)
+  return { action:"quarantineIsolate", id: c.id, name: c.displayName, path: c.displayPath, risk: c.risk, reason,
     source: c.module === "clean" ? "clean" : "uninstall", evidence: c.evidence,
     method: methods[c.reversibility], admin: c.requiresAdmin,
     allocatedBytes: c.size.allocatedBytes, logicalBytes: c.size.logicalBytes, reclaimableBytes:c.size.reclaimableBytes }
@@ -40,36 +42,48 @@ export function application(a: InstalledApp): Review {
   const wsl = { feature: "系统功能", distroData: "发行版数据", orphanedShortcut: "遗留快捷方式", none: "" }
   const protection = a.wsl !== "none" ? "WSL " + (wsl[a.wsl] || "项目") + "受保护" :
     a.protectedReason || (a.source === "unregistered" ? "未注册，无可信卸载入口" : null)
-  return { id: a.id, name: a.name, path: a.installLocation ?? "", risk: protection ? "protected" : "high",
-    reason: protection || "高风险，仅查看", method: methods.interactiveUninstaller, admin: a.requiresAdmin,
+  return { action:"uninstallInteractive", id: a.id, name: a.name, path: a.installLocation ?? "", risk: protection ? "protected" : "high",
+    reason: protection || (a.requiresAdmin ? "系统级，仅查看" : a.source==="storeMsix" ? "请通过 Windows 设置卸载" : null), method: methods.interactiveUninstaller, admin: a.requiresAdmin,
     source: "uninstall", evidence: [sources[a.source]],
     allocatedBytes: a.size.allocatedBytes, logicalBytes: a.size.logicalBytes }
 }
 
+export const facts = { configured:"已配置", disabledByKleno:"由 Kleno 停用", taskEnabled:"已启用", taskDisabled:"已停用", unknown:"未知" }
 export function startup(a: StartupItem): Review {
-  const reason = a.protectedReason || (!a.id?.trim() || !a.displayCommand?.trim() ? "启动项身份缺失" : !a.enabled ? "已停用" :
-    a.source !== "hkcuRun" && a.source !== "hklmRun" ? "非 Run 项仅查看" : null)
-  return { id: a.id, name: a.name, path: a.displayCommand, risk: reason ? "protected" : "medium",
-    reason, source: "startup", evidence: [startupSources[a.source], a.enabled ? "已启用" : "已停用"],
-    method: "备份并停用启动项", admin: a.requiresAdmin }
+  const admin = a.requiresAdmin || a.source==="hklmRun"
+  const action = a.source==="hkcuRun" ? "startupRunToggle" :
+    a.source==="startupFolder" ? "startupLinkToggle" : "startupTaskToggle"
+  const configured = a.source==="scheduledTask" ? a.controlState==="taskEnabled" :
+    (a.source==="hkcuRun" || a.source==="startupFolder") && a.controlState==="configured"
+  const reason = a.protectedReason || (admin ? "系统级，仅查看" :
+    !a.id?.trim() || !a.displayCommand?.trim() ? "启动项身份缺失" :
+    a.backupId && a.controlState==="disabledByKleno" ? "可核对备份" :
+    !a.canToggle || !configured ? "此状态仅供查看" : null)
+  return { id:a.id, action, name:a.name, path:a.displayCommand, risk:reason?"protected":"medium",
+    reason, source:"startup", evidence:[startupSources[a.source], facts[a.controlState] || "未知"],
+    method:"备份并停用启动项", admin }
 }
 
 export function restrictions(items: Review[]) {
   const blocked = new Map<string, string>()
   const seen = new Map<string, Review>()
+  const high = new Map<string, Review>()
   const available = new Map<string, Review>()
   for (const item of items) {
     const prior = seen.get(item.id)
     const invalid = !item.id?.trim() || !item.name?.trim()
-    const conflict = prior && (["source","name","path","method","admin","logicalBytes","allocatedBytes","reclaimableBytes"] as const)
+    const conflict = prior && (["source","action","name","path","method","admin","logicalBytes","allocatedBytes","reclaimableBytes"] as const)
       .some(field => prior[field] !== item[field])
-    const reason = item.reason || (invalid ? "缺少有效身份" : conflict ? "候选身份冲突" :
-      item.risk === "high" ? "高风险，仅查看" : !["low","medium"].includes(item.risk) ? "受保护项目" : null)
+    const reason = item.reason || (item.admin ? "系统级，仅查看" : invalid ? "缺少有效身份" : conflict ? "候选身份冲突" :
+      prior && (prior.risk==="high") !== (item.risk==="high") ? "风险判定冲突" : !["low","medium","high"].includes(item.risk) ? "受保护项目" : null)
     if (reason && (!blocked.has(item.id) || item.risk === "protected")) blocked.set(item.id, reason)
     if (!prior || item.risk === "medium") seen.set(item.id, item)
   }
-  for (const [id, item] of seen) if (!blocked.has(id)) available.set(id, item)
-  return { blocked, available }
+  for (const [id, item] of seen) if (!blocked.has(id)) {
+    if (item.risk==="high") { high.set(id,item); blocked.set(id,"高风险，需单项确认") }
+    else available.set(id,item)
+  }
+  return { blocked, available, high }
 }
 export const eligible = (items: Review[]) => restrictions(items).available
 
@@ -78,9 +92,9 @@ export function catalog(clean?: CleanScanSnapshot, uninstall?: UninstallScanSnap
   const apps = uninstall?.apps.map(application) ?? []
   const parents = new Map<string, string>()
   for (const app of apps) parents.set(app.id, !app.id?.trim() || parents.has(app.id)
-    ? "父应用身份冲突或缺失" : "关联应用 · " + app.reason)
+    ? "父应用身份冲突或缺失" : "关联应用 · " + (app.reason || "残留需卸载后重新验证"))
   const leftover = (row: UninstallScanSnapshot["leftovers"][number]) =>
-    candidate(row.candidate, parents.get(row.appId) ?? "未匹配父应用")
+    ({ ...candidate(row.candidate, parents.get(row.appId) ?? "未匹配父应用"), source:"uninstall" as const })
   const rows = [
     ...clean?.candidates.map(c => candidate(c)) ?? [], ...apps,
     ...uninstall?.leftovers.map(leftover) ?? [], ...startupData?.items.map(startup) ?? [],
@@ -91,7 +105,7 @@ export function catalog(clean?: CleanScanSnapshot, uninstall?: UninstallScanSnap
 }
 
 export function bytes(n: number | undefined) {
-  if (n == null || !Number.isFinite(n)) return "—"
+  if (n == null || !Number.isFinite(n) || n<0) return "—"
   const level = Math.min(5, Math.floor(Math.log2(Math.max(1, n)) / 10))
   return Number((n / 1024 ** level).toFixed(1)) + " " + ["B","KB","MB","GB","TB","PB"][level]
 }

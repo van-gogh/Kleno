@@ -2,7 +2,7 @@
 import { hierarchy, treemap, treemapSquarify } from "d3-hierarchy"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { bytes } from "./review"
-import { colors, inside, type Tile } from "./diskModel"
+import { colors, ink, inside, type Tile } from "./diskModel"
 
 function fit(ctx:CanvasRenderingContext2D, text:string, width:number) {
   if (ctx.measureText(text).width<=width) return text
@@ -16,8 +16,8 @@ function fit(ctx:CanvasRenderingContext2D, text:string, width:number) {
   return chars.slice(0,low).join("")+"…"
 }
 
-export function Treemap({ tiles,active,hover,open }: {
-  tiles:Tile[],active?:Tile,hover:(t?:Tile)=>void,open:(t:Tile)=>void
+export function Treemap({ tiles,active,hover,open,menu }: {
+  tiles:Tile[],active?:Tile,hover:(t?:Tile)=>void,open:(t:Tile)=>void,menu:(e:React.MouseEvent,t:Tile)=>void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [{ w,h,dpi },size] = useState({w:0,h:0,dpi:1})
@@ -69,38 +69,35 @@ export function Treemap({ tiles,active,hover,open }: {
       ctx.clip()
       ctx.fillStyle=color
       ctx.fill()
-      if (data===active) {
-        ctx.fillStyle="#ffffff14"
-        ctx.fill()
-        ctx.strokeStyle="#ffffffbf"
-        ctx.lineWidth=4
-        ctx.stroke()
-      }
       if (width>=64 && height>=32) {
         const both = width>=112 && height>=64
         ctx.font='500 14px "Segoe UI Variable","Microsoft YaHei UI",sans-serif'
-        ctx.fillStyle="#fff"
-        ctx.shadowColor="#160b07"
-        ctx.shadowBlur=3
-        ctx.strokeStyle="rgba(28,18,14,.32)"
-        ctx.lineWidth=2
+        ctx.fillStyle=ink.get(color)!
         const label=fit(ctx,data.name,width-16)
-        ctx.strokeText(label,x,y-(both?11:0))
         ctx.fillText(label,x,y-(both?11:0))
         if (both) {
           ctx.font='13px "Segoe UI Variable",sans-serif'
-          ctx.strokeText(bytes(data.value),x,y+11)
           ctx.fillText(bytes(data.value),x,y+11)
         }
       }
       ctx.restore()
     }
-  },[boxes,w,h,dpi,active])
+  },[boxes,w,h,dpi])
+  const frame=useRef(0)
+  useLayoutEffect(()=>()=>cancelAnimationFrame(frame.current),[boxes])
+  const target=boxes.find(b=>b.data===active)
   const hit = (e:React.MouseEvent) => {
     const r=e.currentTarget.getBoundingClientRect()
     return boxes.find(b => inside((e.clientX-r.left)*w/r.width,(e.clientY-r.top)*h/r.height,b))?.data
   }
-  return <canvas ref={canvas} aria-hidden="true" className="map"
-    onPointerMove={e => hover(hit(e))} onPointerLeave={() => hover()}
+  return <><canvas ref={canvas} aria-hidden="true" className="map"
+    onContextMenu={e=>{const t=hit(e);if(t?.node) menu(e,t)}}
+    onPointerMove={e=>{
+      const t=hit(e)
+      cancelAnimationFrame(frame.current)
+      frame.current=requestAnimationFrame(()=>hover(t))
+    }} onPointerLeave={() => {cancelAnimationFrame(frame.current);hover()}}
     onClick={e => { const tile=hit(e); if (tile && e.detail===1) open(tile) }}/>
+    {target && <i className="map-focus" style={{left:target.x0,top:target.y0,width:target.x1-target.x0,
+      height:target.y1-target.y0,borderColor:ink.get(target.color)}}/>}</>
 }

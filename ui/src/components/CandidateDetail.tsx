@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react"
 import { ScanSearch } from "lucide-react"
 import { ipc, preview } from "../lib/ipc"
 import type { CandidateItem, FileLockHolder } from "../types/kleno"
-import { Path, Risk } from "./Controls"
-import { bytes, methods } from "./review"
+import { Limits, Path, Risk } from "./Controls"
+import type { Selection } from "./useSnapshots"
+import { candidate, bytes, methods } from "./review"
 import { lockReason } from "./cleanModel"
 
 function Locks({ id,reason }: { id:string, reason?:string }) {
@@ -28,12 +29,12 @@ function Locks({ id,reason }: { id:string, reason?:string }) {
   </div>
 }
 
-export function CandidateDetail({ item:c,reason,stale }: { item:CandidateItem,reason?:string,stale:boolean }) {
+export function CandidateDetail({ item:c,reason,stale,selection }: { selection:Selection, item:CandidateItem,reason?:string,stale:boolean }) {
   const s = c.size
   return <section className="detail">
     <b>{c.displayName}</b><Path path={c.displayPath}/>
-    <p>{c.evidence.join(" · ") || "未提供依据"}　规则 {c.ruleVersion || "未提供"}</p>
-    <p><Risk risk={c.risk}/>　{reason}　{c.requiresAdmin?"需管理员":"无需管理员"}　{methods[c.reversibility]}</p>
+    {reason ? <Limits item={candidate(c)} selection={selection}/> : <p>{c.evidence.join(" · ") || "未提供依据"}</p>}
+    <p><Risk risk={c.risk}/>　规则 {c.ruleVersion || "未提供"}　{methods[c.reversibility]}</p>
     <p>实占 {bytes(s.allocatedBytes)}　逻辑 {bytes(s.logicalBytes)}　预计 {bytes(s.reclaimableBytes)}
       {s.hardLinkCount>1 && "　硬链接 "+s.hardLinkCount}{s.isCloudPlaceholder && "　云占位"}{s.isReparsePoint && "　重解析点"}</p>
     <Locks id={c.id} reason={lockReason(c,stale,preview,reason)}/>
