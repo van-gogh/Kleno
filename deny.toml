@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[licenses]
+# Unlisted licenses (including AGPL, BUSL and proprietary terms) fail closed.
+allow = [
+    "MIT", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0",
+    "Zlib", "GPL-3.0-or-later", "MPL-2.0", "BSL-1.0", "CC0-1.0", "Unlicense",
+    "Apache-2.0 WITH LLVM-exception", "MIT-0", "0BSD",
+]
+confidence-threshold = 0.93
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[workspace]
+members = [
+    "crates/domain",
+    "crates/win-read",
+    "crates/providers",
+    "crates/plan",
+    "crates/executor",
+    "crates/fixtures",
+    "apps/kleno",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+kleno-domain = { path = "crates/domain" }
+kleno-providers = { path = "crates/providers" }
+kleno-win-read = { path = "crates/win-read" }
+kleno-fixtures = { path = "crates/fixtures" }
+kleno-plan = { path = "crates/plan" }
+kleno-executor = { path = "crates/executor", default-features = false }

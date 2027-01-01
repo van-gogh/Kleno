@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "kleno-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["readonly-host"]
+readonly-host = []
+full-write = []
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+kleno-domain.workspace = true
+kleno-providers.workspace = true
+kleno-win-read.workspace = true
+tauri = "2"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"
+] }
+
+[build-dependencies]
+tauri-build = "2"

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "kleno-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kleno-domain.workspace = true
+
+[dev-dependencies]
+kleno-fixtures.workspace = true

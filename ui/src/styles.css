@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+@import "tailwindcss";
+
+body {
+  font-family: "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+button, summary { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .65; }
+:focus-visible { @apply outline-2 outline-offset-2 outline-teal-700; }
+dialog::backdrop { background: rgb(15 23 42 / 25%); }
+
+@layer components {
+  .nav-item {
+    @apply flex h-11 items-center gap-3 rounded-lg px-4 text-[15px] font-medium hover:bg-slate-50;
+  }
+  .nav-item[aria-current] { @apply bg-teal-50 text-teal-800; }
+  .action {
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-slate-100;
+  }
+  .action.primary { @apply bg-teal-700 px-4 text-white hover:bg-teal-800; }
+}
