@@ -29,7 +29,7 @@ pub(crate) fn known(id: &GUID) -> Result<PathBuf> {
         Ok(s.map_err(|_| Error::Denied)?.into())
     }
 }
-pub(crate) fn random() -> Result<String> {
+pub fn random() -> Result<String> {
     use windows::Win32::Security::Cryptography::*;
     let mut b = [0; 16];
     // SAFETY: system RNG fills the entire live buffer synchronously.

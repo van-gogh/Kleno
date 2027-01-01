@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: CI
 
-on: [push, pull_request, workflow_dispatch]
+on: [push, pull_request, workflow_dispatch, workflow_call]
 
 permissions:
   contents: read
@@ -27,24 +27,38 @@ jobs:
       - run: python scripts/audit_licenses.py
       - run: npm --prefix ui test
       - run: npm --prefix ui run build
+      - name: Check isolated read-only graph and mutually exclusive features
+        run: |
+          $graph = cargo tree -p kleno-app --locked --no-default-features --features readonly-host,custom-protocol --prefix none
+          if ($LASTEXITCODE -or ($graph -match '^kleno-(executor|plan) ')) { throw 'Unexpected write dependency' }
+          $negative = cargo check --locked -p kleno-app --features full-write 2>&1
+          if (!$LASTEXITCODE -or !($negative -match 'mutually exclusive')) { throw 'Missing feature conflict' }
+          exit 0
+      - run: cargo build --locked -p kleno-app --no-default-features --features readonly-host,custom-protocol
+      - run: cargo clippy -p kleno-app --locked --no-default-features --features readonly-host,custom-protocol --all-targets -- -D warnings
+      - run: cargo build --locked -p kleno-app --no-default-features --features full-write,custom-protocol
+      - run: cargo clippy -p kleno-app -p kleno-executor --locked --no-default-features --features full-write,custom-protocol --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo test -p kleno-executor --locked --no-default-features --features full-write
+      - run: cargo test -p kleno-app --locked --no-default-features --features full-write,custom-protocol
 
   guest:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: rustup default stable
-      - name: Exercise NTFS and a temporary HKCU value on a disposable VM
+      - run: npm --prefix ui ci
+      - run: npm --prefix ui run build
+      - name: Verify elevated gate and six standard-user cases
         env:
           KLENO_ALLOW_GUEST_NTFS_TESTS: '1'
-        run: |
-          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires GitHub-hosted Windows' }
-          cargo test -p kleno-executor --locked --no-default-features --features full-write --lib guest_ -- --ignored | Tee-Object -Variable results
-          if ($LASTEXITCODE -ne 0 -or -not ($results -match 'test result: ok\. 2 passed')) {
-            throw 'Both guest tests must run and pass'
-          }
+        run: ./scripts/guest/run_guest.ps1

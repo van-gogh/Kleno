@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pub use super::native::random;
 use super::{native::*, *};
 use crate::{Error, Result, permit::SessionPermit, quarantine::ntfs::*};
 use std::{
@@ -10,6 +11,69 @@ pub struct Profile {
     _pins: Vec<File>,
 }
 impl Profile {
+    pub fn exclusive(&self, p: &SessionPermit) -> Result<File> {
+        p.check(ActionKind::SettingsSave)?;
+        let path = self.root.join("transactions");
+        let _dir = mkdir(&path)?;
+        lock(&path)
+    }
+    pub fn private_parent(path: &Path) -> Result<()> {
+        let pins = chain(path)?;
+        private(pins.last().ok_or(Error::Denied)?)
+    }
+    pub fn register(
+        p: &SessionPermit,
+        parent: &FileProof,
+        kind: &str,
+        id: &CandidateId,
+    ) -> Result<Value> {
+        p.check(ActionKind::SettingsSave)?;
+        let path = &parent.final_path;
+        let pins = chain(path)?;
+        let f = pins.last().ok_or(Error::Denied)?;
+        private(f)?;
+        let actual = snapshot(f)?.identity;
+        if actual.volume != parent.volume_serial || actual.id != parent.file_id {
+            return Err(Error::Conflict);
+        }
+        let base = path.join("Kleno");
+        let _dir = mkdir(&base)?;
+        let root = base.join(match kind {
+            "vault" => "Quarantine",
+            "backup" => "RegistryBackups",
+            _ => return Err(Error::Denied),
+        });
+        let handle = mkdir(&root)?;
+        let i = snapshot(&handle)?.identity;
+        Ok(
+            json!({"id":id,"path":text(&root)?,"kind":kind,"sid":sid_string()?,"volume":i.volume.to_string(),"fileId":format!("{:032x}",u128::from_le_bytes(i.id)),"retired":false}),
+        )
+    }
+    /// Only offered before a packaged, unrestricted host starts. Never reconstruct a missing registry.
+    pub fn repair(&self, confirm: impl FnOnce() -> bool) -> Result<()> {
+        let path = self.root.join("settings.json");
+        let bytes = read(&path, 1 << 20)?;
+        if decode(&bytes) != Err(CorruptionState::Corrupt) || crate::elevated_gate::account()?.1 {
+            return Err(Error::Denied);
+        }
+        let registry = read(&self.root.join("stores.json"), 1 << 20)?;
+        let stores: Value = serde_json::from_slice(&registry)?;
+        validate_stores(&stores).map_err(|_| Error::Denied)?;
+        let mut defaults = SettingsV1::default();
+        verify(&defaults, &stores)?;
+        if !confirm() {
+            return Err(Error::Denied);
+        }
+        let _lock = lock(&self.root)?;
+        if bytes != read(&path, 1 << 20)?
+            || registry != read(&self.root.join("stores.json"), 1 << 20)?
+        {
+            return Err(Error::Conflict);
+        }
+        create(&self.root.join(format!("{}.damaged", random()?)), &bytes)?;
+        defaults.general.read_only = true;
+        atomic(&path, &serde_json::to_vec(&defaults)?)
+    }
     pub fn open() -> Result<Self> {
         Self::at(local()?, false)
     }

@@ -63,6 +63,13 @@ fn validate_link(path: &std::path::Path, f: &FileProof) -> Result<()> {
     }
     Ok(())
 }
+pub fn held(e: &Entry, f: &FileProof) -> bool {
+    e.state == State::Committed
+        && super::target(f).is_ok_and(|t| t == e.target)
+        && std::path::Path::new(e.original())
+            .try_exists()
+            .is_ok_and(|v| !v)
+}
 pub fn restore(
     p: &SessionPermit,
     v: &Vault,

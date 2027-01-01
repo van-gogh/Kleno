@@ -72,7 +72,11 @@ impl SessionPermit {
                 {
                     return Err(Error::Denied);
                 }
-            } else if action != ActionKind::SettingsSave || self.revision != 1 {
+            } else if !matches!(
+                action,
+                ActionKind::SettingsSave | ActionKind::RevealInExplorer
+            ) || self.revision != 1
+            {
                 return Err(Error::Denied);
             }
         }

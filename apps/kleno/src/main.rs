@@ -47,30 +47,29 @@ fn warn(text: &str) {
     }
 }
 
-#[cfg(all(feature = "full-write", not(feature = "readonly-host")))]
-fn native_system_items() {
-    warn("系统项操作尚未开放。请以普通权限启动 Kleno。");
+fn may_start(token: Option<bool>) -> bool {
+    token == Some(false)
 }
 
 fn main() {
-    match elevated() {
-        None => return warn("无法确认权限状态，已停止启动。"),
-        Some(true) => {
-            #[cfg(feature = "readonly-host")]
-            warn("当前为只读版本，禁止提权写入。请以普通权限启动 Kleno。");
-            #[cfg(all(feature = "full-write", not(feature = "readonly-host")))]
-            native_system_items();
-            return;
-        }
-        Some(false) => {}
+    if !may_start(elevated()) {
+        return warn("无法确认普通用户权限或当前进程已提升。请以普通权限启动 Kleno。");
     }
-
     if !matches!(tauri::webview_version(), Ok(v) if !v.trim().is_empty()) {
         return warn("无法检测到 Microsoft Edge WebView2 Runtime。请手动安装或修复后重试。");
     }
 
+    // --readonly and any unknown arguments may only restrict this launch.
+    let host = kleno_app::Host::new(std::env::args_os().nth(1).is_some());
+    let page = host.clone();
     let result = tauri::Builder::default()
-        .invoke_handler(kleno_app::read_commands())
+        .invoke_handler(host.handler())
+        .on_page_load(move |_, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                page.reload()
+            }
+        })
+        .on_window_event(move |w, e| host.window(w, e))
         .setup(|app| {
             WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .on_navigation(|url| {
@@ -88,5 +87,13 @@ fn main() {
         .run(tauri::generate_context!());
     if result.is_err() {
         warn("Kleno 启动失败，请检查 WebView2 环境。");
+    }
+}
+
+#[test]
+fn gate_before_webview() {
+    assert!(!may_start(None) && !may_start(Some(true)) && may_start(Some(false)));
+    if std::env::var("GITHUB_JOB").as_deref() == Ok("guest") {
+        assert_eq!(elevated(), Some(true));
     }
 }

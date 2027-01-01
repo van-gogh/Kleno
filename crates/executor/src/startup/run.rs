@@ -45,6 +45,15 @@ fn validate(v: &Value, f: &FileProof) -> Result<RegValue> {
         },
     })
 }
+pub(super) fn absent(before: &Value) -> Result<String> {
+    let name = before["name"].as_str().ok_or(Error::Conflict)?;
+    let k = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(KEY, KEY_QUERY_VALUE | KEY_WOW64_64KEY)?;
+    if read_value(&k, name)?.is_some() {
+        return Err(Error::Conflict);
+    }
+    Ok(name.into())
+}
 pub fn disable(
     req: &Request,
     b: &Backups,

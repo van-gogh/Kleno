@@ -4,12 +4,13 @@ pub fn authorize(_: &kleno_domain::ConfirmedPlan) -> Result<()> {
     gate()?;
     Err(Error::Denied)
 }
+#[cfg(test)]
 pub fn native_machine(_: &crate::Request, _: &[u8], _: &crate::quarantine::Ticket) -> Result<()> {
     gate()?;
     Err(Error::Denied)
 }
 #[cfg(all(windows, feature = "full-write"))]
-pub(crate) fn account() -> Result<(Vec<u8>, bool)> {
+pub fn account() -> Result<(Vec<u8>, bool)> {
     use std::mem::size_of_val;
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows::Win32::{Foundation::HANDLE, Security::*, System::Threading::*};

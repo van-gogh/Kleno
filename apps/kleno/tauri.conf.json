@@ -1,6 +1,6 @@
 {
   "productName": "Kleno",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "org.kleno.desktop",
   "build": {
     "frontendDist": "../../ui/dist",
@@ -26,7 +26,7 @@
     "security": {
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
       "devCsp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
-      "capabilities": []
+      "capabilities": ["main-local"]
     }
   },
   "bundle": {

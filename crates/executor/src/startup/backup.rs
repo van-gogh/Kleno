@@ -108,6 +108,25 @@ impl Backups {
         }
         Ok(v)
     }
+    pub fn path(&self, id: &CandidateId) -> Result<String> {
+        self.load(&id.0)?["target"]["path"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(Error::Denied)
+    }
+    pub fn verified_key(&self, id: &CandidateId, f: &FileProof) -> Result<String> {
+        let v = self.load(&id.0)?;
+        if v["target"] != target(f)? || v["state"] != "applied" {
+            return Err(Error::Conflict);
+        }
+        let before = &v["before"];
+        let key = match serde_json::from_value(v["kind"].clone())? {
+            StartupProofKind::Run => super::run::absent(before)?,
+            StartupProofKind::Task => super::task::disabled(before, f)?,
+            _ => return Err(Error::Denied),
+        };
+        Ok(key)
+    }
     pub fn list(&self) -> Result<Vec<RegistryBackupView>> {
         let mut result = vec![];
         for entry in std::fs::read_dir(&self.root)? {

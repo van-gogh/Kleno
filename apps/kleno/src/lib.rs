@@ -6,16 +6,6 @@ compile_error!("Select readonly-host or full-write");
 
 mod commands;
 
-pub fn read_commands<R: tauri::Runtime>()
--> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
-    tauri::generate_handler![
-        commands::get_app_info,
-        commands::scan_clean,
-        commands::scan_uninstall,
-        commands::scan_disk,
-        commands::get_monitor_snapshot,
-        commands::query_file_locks,
-        commands::scan_startup,
-        commands::get_notices
-    ]
-}
+#[cfg(feature = "full-write")]
+mod native;
+pub use commands::Host;

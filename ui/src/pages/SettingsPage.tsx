@@ -155,6 +155,7 @@ export function SettingsPage({apps,apply,onClose,elapsed,sample}:{
             <div {...editable}>
               <div className="settings-card"><div className="setting">分卷仓路径
                 <button disabled={!writable||busy} className="soft" onClick={()=>pick("addVaultRoots")}>选择新仓位</button></div>
+                <small>默认使用 %LOCALAPPDATA%\Kleno\Quarantine。自定义仓位需选择同卷、仅本人可访问的 NTFS 文件夹。</small>
                 {records("VaultRoots")}</div>
               <div className="settings-card">
                 {number("limitMib","总配额",256,1048576,"MiB")}

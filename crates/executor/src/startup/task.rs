@@ -167,6 +167,14 @@ pub fn proof(path: &str, f: &FileProof) -> Result<Value> {
     }
     Ok(v)
 }
+pub(super) fn disabled(before: &Value, f: &FileProof) -> Result<String> {
+    let path = before["path"].as_str().ok_or(Error::Conflict)?;
+    let _apt = Apartment::new()?;
+    if inspect(path, f)? != (before.clone(), false) {
+        return Err(Error::Conflict);
+    }
+    Ok(path.into())
+}
 pub fn disable(
     req: &Request,
     b: &Backups,

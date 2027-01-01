@@ -43,7 +43,7 @@ const ackRef = ({ id, token }: AckRef): AckRef => ({ id, token })
 // Single v1 command inventory. Keep the legacy query_file_locks argument flat.
 export const ipc = {
   getAppInfo: () => read<AppInfo>("get_app_info", {
-    name: "Kleno", version: "0.1.0", readOnly: true, mode: "readOnlyDev",
+    name: "Kleno", version: "1.0.0", readOnly: true, mode: "readOnlyDev",
     allowedActions: [], blockedReasons: [previewHint], policyRevision: 0, tempAgeDays: 7,
   }),
   scanClean: () => read<CleanScanSnapshot>("scan_clean", { generation: 0, categories: [], candidates: [] }),

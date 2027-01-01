@@ -11,12 +11,12 @@ Include the tag or commit, package format, Windows build, privilege level, expec
 | Line | Scope |
 | --- | --- |
 | Current main and v0.1.0-preview | Security reports accepted for the read-only Windows 11 x64 preview |
-| v0.2.0 | Planned, no supported write release |
+| v1.0 | Current-user actions require same-commit guest acceptance |
 | Older snapshots and custom write builds | No backport commitment |
 
 ## Trust boundaries
 
-- **Default host.** The shipped application uses `readonly-host` and eight read commands. No cleanup, uninstall, startup modification or registry write command is exposed. A normal process loads the local UI. Elevated or indeterminate privilege stops startup before WebView2.
+- **Default host.** Development builds use `readonly-host` and 13 read commands. Packaged full-write builds restrict changes to reviewed user actions. Interactive uninstall and machine changes are disabled. A normal process loads the local UI. Elevated or indeterminate privilege stops startup before WebView2.
 - **Selection.** Scans start empty. Treat IPC as untrusted. The backend owns the catalog, paths, rules and versions. A normal draft rejects high-risk items. A separate, explicit high-risk confirmation names one candidate, scan and plan version. It grants no execution authority. Protected and read-only items always fail confirmation.
 - **Protected data.** Never modify protected directories, system components, repositories, credential stores, databases, backups or the vault as cleanup targets. Reject unknown rules and changed identities. Never unregister a WSL distribution, delete its registration, clean its filesystem or VHDX, or infer permission from a missing shortcut.
 - **Quarantine design.** Check all ancestors and the private vault, pin the NTFS handle, compare volume and 128-bit file ID, and recheck before a same-volume rename. Skip alternate links, junctions, cloud placeholders and occupied destinations. Flush intent before the change and record completion afterward. Restoration must fail on a conflict. Purge requires a separate identity check and confirmation.

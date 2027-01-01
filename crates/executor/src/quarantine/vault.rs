@@ -24,6 +24,7 @@ pub struct Entry {
     pub expires: u64,
     pub allocated: u64,
     pub state: State,
+    pub risk: RiskLevel,
     pub rule: String,
     pub target: Value,
     ticket: Ticket,

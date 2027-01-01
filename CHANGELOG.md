@@ -19,6 +19,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). P
 - Validate recovery after interruption, stale identity handling and per-value rollback on disposable Windows machines.
 - Review the separate high-risk confirmation flow and native privilege boundary before considering any write release. No activation date is committed.
 
+## [1.0.0]
+
+- Added same-volume quarantine, batch restore, confirmed purge and conditional startup rollback for eligible current-user items.
+- Added settings, protected paths and apps, audit history, native selection and read-only controls.
+- Machine actions stay locked. Use Windows Settings for interactive uninstall.
+- Release requires matching Windows checks and six isolated standard-user guest cases.
+
 ## [0.1.0-preview]
 
 ### Added

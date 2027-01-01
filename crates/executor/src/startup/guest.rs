@@ -101,6 +101,19 @@ fn guest_startup_run_and_link() -> Result<()> {
 #[test]
 #[ignore = "disposable standard-user guest only"]
 fn guest_startup_task_enabled() -> Result<()> {
+    let mut stage = "sandbox";
+    let result = task_case(&mut stage);
+    if let Err(e) = &result {
+        let code = match e {
+            crate::Error::Windows(w) => w.code().0 as u32,
+            crate::Error::Io(i) => 0x80070000 | (i.raw_os_error().unwrap_or(0) as u32 & 65535),
+            _ => 0,
+        };
+        eprintln!("stage={stage} HRESULT=0x{code:08X}");
+    }
+    result
+}
+fn task_case(stage: &mut &'static str) -> Result<()> {
     let root = sandbox()?;
     let _apt = Apartment::new()?;
     let path = format!("\\KlenoCiSandbox-{}", random()?);
@@ -114,6 +127,7 @@ fn guest_startup_task_enabled() -> Result<()> {
     );
     let empty = VARIANT::default();
     // SAFETY: local guest only, unique TASK_CREATE, no update of existing tasks or execution.
+    *stage = "register";
     let registered = unsafe {
         task::folder()?.RegisterTask(
             &BSTR::from(path.as_str()),
@@ -127,7 +141,9 @@ fn guest_startup_task_enabled() -> Result<()> {
     };
     let a = ActionKind::StartupTaskToggle;
     let b = Backups::initialize(&permit(a)?, Some(&root))?;
+    *stage = "proof";
     let expected = task::proof(&path, &f)?;
+    *stage = "disable";
     let id = request(a, "startup/v1/task", &target, |req| {
         task::disable(req, &b, &path, &f, &expected)
     })?;
@@ -146,6 +162,7 @@ fn guest_startup_task_enabled() -> Result<()> {
     replace(&drift)?;
     assert!(task::restore(&permit(a)?, &b, rollback(&id), &f, |_| true).is_err());
     replace(&original)?;
+    *stage = "restore";
     task::restore(&permit(a)?, &b, rollback(&id), &f, |_| true)?;
     // SAFETY: same guest-only task and live apartment.
     assert!(unsafe { registered.Enabled()? }.as_bool());

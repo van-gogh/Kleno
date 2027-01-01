@@ -18,7 +18,13 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  acceptance:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
+    needs: acceptance
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -29,6 +35,11 @@ jobs:
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
+      - name: Require accepted SHA and version
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Run release from the exact tag commit' }
+          $version = (Get-Content apps/kleno/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:RELEASE_TAG -cne "v$version") { throw 'Tag and product version differ' }
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -41,8 +52,8 @@ jobs:
       - run: python scripts/audit_licenses.py
       - run: npm --prefix ui test
       - run: npm --prefix ui run build
-      - run: cargo build --release --locked -p kleno-app
-      - name: Bundle the read-only binary with NSIS
+      - run: cargo build --release --locked -p kleno-app --no-default-features --features full-write,custom-protocol
+      - name: Bundle the accepted current-user binary with NSIS
         working-directory: apps/kleno
         run: npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri bundle --bundles nsis
       - name: Stage both packages and hash final filenames
@@ -50,7 +61,7 @@ jobs:
           $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe -File)
           if ($setup.Count -ne 1) { throw 'Expected one x64 NSIS installer' }
           New-Item -ItemType Directory dist
-          Copy-Item target/release/kleno-app.exe dist/Kleno-x64-portable.exe
+          Copy-Item target/release/Kleno.exe dist/Kleno-x64-portable.exe
           Copy-Item $setup[0].FullName dist/Kleno-x64-setup.exe
           Get-ChildItem dist/*.exe | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -69,6 +80,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64
@@ -77,6 +92,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Tag moved after acceptance' }
+          foreach ($name in 'Kleno-x64-portable.exe','Kleno-x64-setup.exe') {
+            $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ((Get-Content dist/SHA256SUMS.txt) -cnotcontains "$hash  $name") { throw 'Artifact mismatch' }
+          }
           $options = @()
           if ($env:RELEASE_TAG.Contains('-')) { $options += '--prerelease' }
           gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes @options dist/Kleno-x64-portable.exe dist/Kleno-x64-setup.exe dist/SHA256SUMS.txt

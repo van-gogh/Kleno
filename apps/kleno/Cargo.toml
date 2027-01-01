@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [package]
 name = "kleno-app"
+default-run = "Kleno"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +12,14 @@ readonly-host = []
 full-write = ["dep:kleno-plan", "dep:kleno-executor", "kleno-executor/full-write"]
 custom-protocol = ["tauri/custom-protocol"]
 
+[[bin]]
+name = "Kleno"
+path = "src/main.rs"
+
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+windows.workspace = true
 kleno-domain.workspace = true
 kleno-plan = { workspace = true, optional = true }
 kleno-executor = { workspace = true, optional = true }

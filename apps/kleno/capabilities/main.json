@@ -1,0 +1,40 @@
+{
+  "identifier": "main-local",
+  "description": "Local Kleno window only",
+  "local": true,
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-get-app-info",
+    "allow-scan-clean",
+    "allow-scan-uninstall",
+    "allow-scan-disk",
+    "allow-get-monitor-snapshot",
+    "allow-query-file-locks",
+    "allow-scan-startup",
+    "allow-get-notices",
+    "allow-get-license",
+    "allow-get-settings",
+    "allow-list-quarantine",
+    "allow-list-backups",
+    "allow-list-audit",
+    "allow-save-settings",
+    "allow-reset-settings",
+    "allow-pick-vault-root",
+    "allow-pick-backup-root",
+    "allow-pick-protected-path",
+    "allow-build-plan",
+    "allow-plan-restore",
+    "allow-plan-purge",
+    "allow-plan-rollback",
+    "allow-ack-high-risk",
+    "allow-execute-plan",
+    "allow-get-execution",
+    "allow-cancel-plan",
+    "allow-reveal-in-explorer",
+    "allow-request-exit-read-only-next-launch",
+    "core:window:allow-minimize",
+    "core:window:allow-close"
+  ]
+}

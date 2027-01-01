@@ -90,7 +90,7 @@ export function Operation({target,save,onClose,recovery}:{
     verb(plan,action)+" "+rows.filter(i=>i.action===action).length+" 项").join(" · "):""
   const valid=plan && target.kind===plan.family && rows.length>0 &&
     rows.every(i=>can(info,i.action)&&i.risk!=="protected") &&
-    (!required.length || plan.family!=="regular" && rows.length===1) &&
+    (!required.length || plan.family!=="regular") &&
     (!["highRisk","uninstall"].includes(plan.family) || rows.length===1 && required.length===1)
   function accept(p:PlanReview,r:ExecutionReport){
     if(settled.current)return
@@ -115,10 +115,11 @@ export function Operation({target,save,onClose,recovery}:{
       const acks=[]
       if(required.length){
         change("ack")
-        const id=required[0].id
-        const ack=await ipc.ackHighRisk({...p,id})
-        if(ack.id!==id||!ack.token||ack.expiresAtMs<=Date.now())throw {actionHint:"确认已失效，请返回重新核对"}
-        acks.push({id,token:ack.token})
+        for(const {id} of required){
+          const ack=await ipc.ackHighRisk({...p,id})
+          if(ack.id!==id||!ack.token||ack.expiresAtMs<=Date.now())throw {actionHint:"确认已失效，请返回重新核对"}
+          acks.push({id,token:ack.token})
+        }
       }
       change("running")
       sent=true

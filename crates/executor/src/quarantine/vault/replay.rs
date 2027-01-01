@@ -64,6 +64,7 @@ impl Vault {
                 expires: m["expires"].as_u64().ok_or(Error::Denied)?,
                 allocated: m["allocated"].as_u64().ok_or(Error::Denied)?,
                 state,
+                risk: serde_json::from_value(m["risk"].clone())?,
                 rule: string("rule")?,
                 target: m["target"].clone(),
                 ticket: t,
