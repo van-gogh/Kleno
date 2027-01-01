@@ -8,7 +8,9 @@ test("blocked items cannot re-enter through another module or a stale selection"
   const base = cleanExample().candidates[0]
   const normal = candidate(base)
   assert.equal(eligible([normal, normal]).size, 1)
-  assert.equal(eligible([{ ...normal, risk: "high" }, normal]).get(normal.id).risk, "high")
+  const high = { ...normal, risk: "high" }
+  assert.equal(eligible([high, normal]).size, 0)
+  assert.equal(eligible([normal, high]).size, 0)
   for (const change of [{ risk: "protected" }, { protectedReason: "系统文件" }, { reversibility: "readOnly" }]) {
     const blocked = candidate({ ...base, ...change, selected: true })
     assert.equal(eligible([normal, blocked, normal]).size, 0)

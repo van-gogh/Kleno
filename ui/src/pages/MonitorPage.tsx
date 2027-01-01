@@ -1,119 +1,87 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useEffect, useRef, useState } from "react"
-import { Cpu, HardDrive, MemoryStick, Network, type LucideIcon } from "lucide-react"
-import { init, use } from "echarts/core"
-import { CanvasRenderer } from "echarts/renderers"
-import { LineChart } from "echarts/charts"
-import { GridComponent, TooltipComponent } from "echarts/components"
-import type { ProcessItem, TelemetryPoint } from "../types/kleno"
-import { Filter, Name, Path, Table } from "../components/Controls"
-import { bytes, matches } from "../components/review"
+import { useEffect, useState, type ReactNode } from "react"
+import { ArrowDown, ArrowUp, Cpu, HardDrive, MemoryStick, Pause, Play, RefreshCw, Activity, Layers,
+  type LucideIcon } from "lucide-react"
+import type { ProcessItem } from "../types/kleno"
+import { Empty, Filter, Path } from "../components/Controls"
 import { CustomSelect } from "../components/CustomSelect"
-import { ipc, preview } from "../lib/ipc"
-import { monitorExample } from "../components/examples"
+import { OpticalOrb } from "../components/OpticalOrb"
+import { bytes,matches } from "../components/review"
+import { Trend } from "../components/Trend"
+import { useMonitor } from "../components/useMonitor"
 
-use([CanvasRenderer, LineChart, GridComponent, TooltipComponent])
-
-function Trend({ title, value, color, icon: Icon, points, fields }: {
-  title: string, value: string, color: string, icon: LucideIcon, points: TelemetryPoint[],
-  fields: [keyof TelemetryPoint, string][]
+const rates = [
+  ["磁盘读取","diskReadBytesPerSec",HardDrive,"#a0c5fc"],
+  ["磁盘写入","diskWriteBytesPerSec",HardDrive,"#e8b779"],
+  ["网络接收","networkRxBytesPerSec",ArrowDown,"#79d9b6"],
+  ["网络发送","networkTxBytesPerSec",ArrowUp,"#9abfff"],
+] as const
+function Card({ label,value,icon:Icon,children,color="#efd294" }: {
+  label:string,value:string,icon:LucideIcon,children:ReactNode,color?:string
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const chart = useRef<ReturnType<typeof init>>(null)
-  useEffect(() => {
-    const graph = init(ref.current!)
-    chart.current = graph
-    const observer = new ResizeObserver(() => graph.resize())
-    observer.observe(ref.current!)
-    return () => { observer.disconnect(); graph.dispose() }
-  }, [])
-  useEffect(() => {
-    const end = points.at(-1)?.timestampMs ?? Date.now()
-    const cpu = fields[0][0] === "cpuPercent"
-    chart.current?.setOption({
-      animation: false, grid: { top: 6, left: 0, right: 0, bottom: 1 },
-      xAxis: { type: "time", show: false, min: end - 120000, max: end },
-      yAxis: { type: "value", min: 0, max: cpu ? 100 : fields.length === 1 ? points.at(-1)?.memoryTotalBytes : undefined, show: false },
-      tooltip: { trigger: "axis", renderMode: "richText", confine: true,
-        valueFormatter: (v: number) => cpu ? v.toFixed(1) + "%" : bytes(v) + (fields.length > 1 ? "/s" : "") },
-      series: fields.map(([field, name], index) => ({
-        type: "line", name, smooth: .3, showSymbol: points.length === 1,
-        color: index ? "#d28735" : color, lineStyle: { width: 1.7 },
-        areaStyle: { opacity: .09 }, data: points.map(p => [p.timestampMs, p[field]]),
-      })),
-    })
-  }, [points, fields, color])
-  return <section className="trend">
-    <div className="row"><Icon color={color} />{title}</div>
-    <b>{value}</b><div className="graph" ref={ref} />
-  </section>
+  const [number,unit]=value.split(" ")
+  return <article className="metric">
+    <div className="row"><Icon color={color}/>{label}</div>
+    <strong>{number} <small>{unit}</small></strong>{children}
+  </article>
 }
+const identity = (p:ProcessItem) => p.pid+"-"+p.name
+const percent = (n:number) => Number.isFinite(n)?n.toFixed(1)+"%":"—"
+const width = (n:number) => ({width:Math.min(100,Math.max(0,n))+"%"})
 
-export function MonitorPage({ running, refresh }: { running: boolean, refresh: number }) {
-  const [points, setPoints] = useState<TelemetryPoint[]>([])
-  const [processes, setProcesses] = useState<ProcessItem[]>([])
-  const [query, setQuery] = useState("")
-  const [order, setOrder] = useState("CPU")
-  const [pid, setPid] = useState<number>()
-  const [error, setError] = useState(false)
-  useEffect(() => {
-    if (!running) return
-    let active = true
-    let busy = false
-    async function tick() {
-      if (busy) return
-      busy = true
-      try {
-        const snapshot = await ipc.getMonitorSnapshot()
-        if (!active) return
-        const { processes, samples } = preview && !snapshot.samples.length && !snapshot.processes.length
-          ? monitorExample() : snapshot
-        setError(false)
-        setProcesses(processes)
-        setPoints(prev => {
-          const unique = new Map([...prev, ...samples].map(p => [p.timestampMs, p]))
-          const sorted = [...unique.values()].sort((a, b) => a.timestampMs - b.timestampMs)
-          return sorted.filter(p => p.timestampMs >= sorted.at(-1)!.timestampMs - 120000)
-        })
-      } catch { if (active) setError(true) }
-      finally { busy = false }
-    }
-    void tick()
-    const timer = window.setInterval(tick, 1000)
-    return () => { active = false; clearInterval(timer) }
-  }, [running, refresh])
-
-  const p = points.at(-1)
-  const field = order === "CPU" ? "cpuPercent" : "memoryBytes"
-  const rows = processes.filter(a => matches(query, a.name, String(a.pid))).sort((a,b) => b[field] - a[field])
-  const current = rows.find(a => a.pid === pid) ?? rows[0]
-  return <>
-    <div className="row"><h3>最近 120 秒</h3><span className="badge mode" role="status">
-      {!running ? "已暂停" : error ? "读取失败，正在重试" : p ? "每秒更新" : "等待采样"}</span>
-      <div className="spacer" />{p && new Date(p.timestampMs).toLocaleTimeString()}</div>
-    <div className="charts">
-      <Trend icon={Cpu} title="CPU" color="#386ab3" fields={[["cpuPercent","CPU"]]} points={points}
-        value={p ? p.cpuPercent.toFixed(1) + "%" : "—"} />
-      <Trend icon={MemoryStick} title="内存" color="#128574" fields={[["memoryUsedBytes","内存"]]} points={points}
-        value={p ? bytes(p.memoryUsedBytes) + " / " + bytes(p.memoryTotalBytes) : "—"} />
-      <Trend icon={HardDrive} title="磁盘 · 读 / 写" color="#386ab3" points={points}
-        fields={[["diskReadBytesPerSec","读"],["diskWriteBytesPerSec","写"]]}
-        value={p ? bytes(p.diskReadBytesPerSec) + "/s · " + bytes(p.diskWriteBytesPerSec) + "/s" : "—"} />
-      <Trend icon={Network} title="网络 · 收 / 发" color="#128574" points={points}
-        fields={[["networkRxBytesPerSec","收"],["networkTxBytesPerSec","发"]]}
-        value={p ? bytes(p.networkRxBytesPerSec) + "/s · " + bytes(p.networkTxBytesPerSec) + "/s" : "—"} />
+export default function MonitorPage() {
+  const { points,processes,busy,old,empty,failures,paused,halted,toggle,refresh }=useMonitor()
+  const [query,search]=useState("")
+  const [sort,order]=useState("CPU 降序")
+  const [id,choose]=useState("")
+  const picked=processes.find(p => identity(p)===id)
+  useEffect(() => { if (!picked) choose("") },[picked])
+  const p=points.at(-1)
+  const ready=points.length>1 && !empty
+  const state=halted?"采样已停止":paused?"已暂停":failures?"读取失败":old?"数据已旧":
+    empty?"未返回样本":p?"已收到":"等待采样"
+  const pending=p && !paused && !halted && !failures && !empty && !old?"采样中":"—"
+  const field=sort==="CPU 降序"?"cpuPercent":"memoryBytes"
+  const rows=processes.filter(a => matches(query,a.name,String(a.pid))).sort((a,b) => b[field]-a[field])
+  return <section className="monitor">
+    <div className="metrics">
+      <Card label="采样状态" icon={Activity} value={state}>
+        <OpticalOrb tone="gold"/><small>{p?"最近 "+new Date(p.timestampMs).toLocaleTimeString():"等待时间戳"}</small>
+      </Card>
+      <Card label="总 CPU · 最近 24 点" icon={Cpu} color="#83dbbd" value={ready?percent(p!.cpuPercent):pending}>
+        {ready && <Trend points={points} field="cpuPercent" color="#83dbbd"/>}
+      </Card>
+      <Card label="内存使用" icon={MemoryStick} color="#aacaff" value={bytes(p?.memoryUsedBytes)}>
+        {p && p.memoryTotalBytes>0 && <><div className="bar"><i style={width(100*p.memoryUsedBytes/p.memoryTotalBytes)}/></div>
+          <small>共 {bytes(p.memoryTotalBytes)}</small></>}
+      </Card>
+      <Card label="进程样本" icon={Layers} value={!p && !empty && !processes.length?"—":processes.length+" 项"}>
+        <small>最多返回 20 项</small>
+      </Card>
+      {rates.map(([label,key,icon,color]) => <Card key={key} label={label} icon={icon} color={color}
+        value={ready && p && Number.isFinite(p[key])?bytes(p[key])+"/s":pending}>
+        {ready && <Trend points={points} field={key} color={color}/>}
+      </Card>)}
     </div>
-    <section className="list">
-      <div className="tools"><h3>进程 ({rows.length})</h3><Filter placeholder="搜索进程或 PID" value={query} change={setQuery} />
-        <div className="spacer" /><CustomSelect label="降序" value={order} options={["CPU","内存"]} onChange={setOrder} /></div>
-      <Table count={rows.length} headings={["进程名称", "#PID", "#CPU", "#内存", "#磁盘 I/O"]}>
-        {rows.map(a => <tr key={a.pid} aria-selected={a === current} onClick={() => setPid(a.pid)}>
-          <Name name={a.name} choose={() => setPid(a.pid)} /><td className="num">{a.pid}</td>
-          <td className="num">{a.cpuPercent.toFixed(1)}%</td><td className="num">{bytes(a.memoryBytes)}</td>
-          <td className="num" title="进程接口未提供磁盘 I/O">—</td>
-        </tr>)}
-      </Table>
-      {current && <div className="detail"><Path key={current.pid} path={current.executablePath ?? ""} /></div>}
-    </section>
-  </>
+    <div className="row process-tools">
+      <h3>进程</h3><Filter value={query} change={search} placeholder="搜索进程或 PID"/>
+      <span className="push" role="status">{halted?"连续三次失败，请手动重试":failures?"读取失败，正在重试":old && !paused?"数据已旧":""}</span>
+      <CustomSelect label="排序" options={["CPU 降序","内存降序"]} value={sort} onChange={order}/>
+      {!halted && <button onClick={toggle}>{paused?<Play/>:<Pause/>}{paused?"恢复采样":"暂停采样"}</button>}
+      <button aria-label={halted?"重试":"刷新"} disabled={busy} onClick={refresh}><RefreshCw/>{halted && "重试"}</button>
+    </div>
+    <div className="scroll processes">
+      <table><thead><tr><th>名称</th><th>PID</th><th>CPU</th><th>内存</th></tr></thead>
+        <tbody>{rows.map(a => <tr key={identity(a)} aria-selected={a===picked} onClick={() => choose(identity(a))}>
+          <td><button onClick={() => choose(identity(a))}><span className="ellipsis">{a.name}</span></button></td>
+          <td>{a.pid}</td><td><div className="usage"><div className="bar"><i style={width(a.cpuPercent)}/></div>
+            {percent(a.cpuPercent)}</div></td><td>{bytes(a.memoryBytes)}</td>
+        </tr>)}</tbody>
+      </table>
+      {!rows.length && (processes.length?<Empty reset={() => search("")}/>:
+        <Empty>{busy && !p && !empty?"等待采样":"未返回进程样本"}</Empty>)}
+    </div>
+    <div className="process-path">{picked?<Path key={id} path={picked.executablePath??""}/>:
+      <small>选择进程查看路径 · 仅显示采样报告值</small>}</div>
+  </section>
 }

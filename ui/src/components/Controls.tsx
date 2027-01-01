@@ -1,77 +1,101 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useState, type ReactNode } from "react"
-import { Check, CircleAlert, CircleCheck, Copy, Inbox, LockKeyhole, Search, Shield, TriangleAlert } from "lucide-react"
+import { useEffect, useState, type ReactNode } from "react"
+import { Check, Copy, Inbox, LockKeyhole, Search, Shield } from "lucide-react"
 import { risks, type Review } from "./review"
 import type { RiskLevel } from "../types/kleno"
-
-export interface Selection {
-  selected: Set<string>
-  available: Map<string, Review>
-  toggle: (id: string) => void
-}
+import type { Scan, Selection } from "./useSnapshots"
 
 export function Pick({ item, selection }: { item: Review, selection: Selection }) {
-  const reason = item.reason || (!selection.available.has(item.id) && "不可勾选")
-  return reason ? <span className="locked" title={reason} aria-label={reason}><LockKeyhole /></span> :
-    <input type="checkbox" aria-label={item.name} checked={selection.selected.has(item.id)}
-      onChange={() => selection.toggle(item.id)} />
+  const reason = selection.blocked.get(item.id) || item.reason
+  return reason || !selection.available.has(item.id)
+    ? <span className="locked" aria-label={reason || "不可核对"}><LockKeyhole /></span>
+    : <label className="pick"><input type="checkbox" aria-label={"加入核对清单 "+item.name}
+      checked={selection.selected.has(item.id)} onChange={() => selection.toggle(item.id)} /></label>
 }
 
 export function Risk({ risk, count }: { risk: RiskLevel, count?: number }) {
-  const Icon = { low: CircleCheck, medium: CircleAlert, high: TriangleAlert, protected: LockKeyhole }[risk]
-  return <span className={"badge " + risk}><Icon />{risks[risk]}{count != null && " " + count}</span>
+  return <span className={risk}>{risks[risk]}{count != null && " "+count}</span>
 }
+export const Admin = () => <span className="inline"><Shield />需管理员</span>
+export const WriteNotice = () => <div className="inline"><LockKeyhole />只读模式，所有执行操作已锁定</div>
 
-export function Admin() {
-  return <span className="badge"><Shield />需管理员</span>
-}
-
-export function Path({ path }: { path: string }) {
-  const [status, setStatus] = useState("")
+export function Path({ path, compact=false }: { path: string, compact?:boolean }) {
+  const [status,setStatus] = useState("")
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(path)
-      setStatus("已复制")
-    } catch { setStatus("请手动复制") }
-    setTimeout(() => setStatus(""), 1800)
+    try { await navigator.clipboard.writeText(path); setStatus("已复制") }
+    catch { setStatus("请手动复制") }
+    setTimeout(() => setStatus(""),1800)
   }
-  return <div className="path"><code>{path || "未提供路径"}</code>
-    {path && <button className="quiet" aria-label="复制路径" title="复制路径" onClick={copy}>
-      {status === "已复制" ? <Check /> : <Copy />}{status}</button>}
-  </div>
+  const text = compact && path.length > 52 ? path.slice(0,20)+"…"+path.slice(-30) : path
+  return <div className="path"><code title={path}>{text || "未提供路径"}</code>
+    {path && <button aria-label="复制路径" title="复制路径" onClick={copy}>
+      {status === "已复制" ? <Check /> : <Copy />}{status}</button>}</div>
 }
 
 export function Filter({ value, change, placeholder }: {
-  value: string, change: (s: string) => void, placeholder: string
+  value:string, change:(s:string)=>void, placeholder:string
 }) {
   return <label className="search"><Search /><input type="search" value={value} aria-label={placeholder}
     placeholder={placeholder} onChange={e => change(e.target.value)} /></label>
 }
 
-export function Tabs({ options, value, change }: {
-  options: string[], value: string, change: (s: string) => void
+export function Tabs({ options, value, change, dock=false }: {
+  options:string[], value:string, change:(s:string,keyboard:boolean)=>void, dock?:boolean
 }) {
-  return <div className="tabs">{options.map(o =>
-    <button key={o} aria-pressed={value === o} onClick={() => change(o)}>{o}</button>)}</div>
+  const [index,setIndex] = useState(options.indexOf(value))
+  useEffect(() => setIndex(options.indexOf(value)),[value])
+  return <div className={dock ? "dock" : "tabs"} role="group" aria-label={dock ? "模块" : "视图"}
+    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setIndex(options.indexOf(value)) }}
+    onKeyDown={e => {
+      if (e.nativeEvent.isComposing) return
+      const n = options.length
+      const i = ({ Home:0,End:n-1,ArrowRight:(index+1)%n,ArrowLeft:(index+n-1)%n } as Record<string,number>)[e.key]
+      if (i == null) return
+      e.preventDefault()
+      setIndex(i)
+      e.currentTarget.querySelectorAll("button")[i].focus()
+    }}>
+    {dock && <i style={{transform:"translateX("+options.indexOf(value)*100+"%)"}}/>}
+    {options.map((o,i) => <button key={o} tabIndex={index===i?0:-1}
+      aria-pressed={value === o} onClick={e => change(o,!e.detail)}>{o}</button>)}</div>
 }
 
-export function Empty({ children = "没有匹配的项目" }: { children?: ReactNode }) {
-  return <div className="empty"><Inbox />{children}</div>
+export function Empty({ children, reset }: { children?:ReactNode, reset?:()=>void }) {
+  return <div className="empty"><Inbox />{children ?? "没有匹配的项目"}
+    {reset && <button onClick={reset}>清除筛选</button>}</div>
 }
 
-export function Table({ headings, children, count }: {
-  headings: string[], children: ReactNode, count: number
-}) {
-  return <div className="scroll"><table><thead><tr>{headings.map(h =>
-    <th key={h} className={h.startsWith("#") ? "num" : ""}>{h.replace(/^#/, "")}</th>)}</tr></thead>
-    <tbody>{children}</tbody></table>{!count && <Empty />}</div>
+export function useElapsed(start = 0) {
+  const [now,setNow] = useState(() => performance.now())
+  useEffect(() => {
+    if (!start) return
+    const timer = setInterval(() => setNow(performance.now()),250)
+    return () => clearInterval(timer)
+  },[start])
+  const seconds = Math.floor(Math.max(0,now-start)/1000)
+  return { slow:seconds>=8, skeleton:now-start>=250,
+    time:[Math.floor(seconds/60),seconds%60].map(t => String(t).padStart(2,"0")).join(":") }
 }
 
-export function Name({ name, choose, children }: { name: string, choose: () => void, children?: ReactNode }) {
-  return <td className="name"><button title={name} onClick={choose}><span>{name}</span></button>{children}</td>
+export function Waiting({ scan }: { scan:Scan }) {
+  const { slow, skeleton } = useElapsed(scan.start)
+  return <div className="waiting"><div className="row" role="status">
+    <i className="dot"/>{slow ? "读取仍在进行，可停止等待" : "正在读取"}
+    <button onClick={scan.stop}>停止等待</button></div>{skeleton && <div className="skeleton"/>}</div>
 }
 
-export const hostWarning = "当前为宿主机只读验收模式，真实写入须通过隔离测试机验收后解锁"
-export function WriteNotice({ readOnly }: { readOnly: boolean }) {
-  return <div className="warning"><LockKeyhole />{readOnly ? hostWarning : "当前未接入写入接口，操作已锁定"}</div>
+export function Feedback({ scan, retry=false }: { scan:Scan, retry?:boolean }) {
+  const failed = scan.status === "failed"
+  if (!failed && scan.status !== "stopped") return null
+  return <div className="feedback" role={failed?"alert":"status"}>
+    {failed ? "读取失败，请重试" : "已停止等待，后台读取可能继续，本次结果将忽略"}
+    {scan.stale && " · 上次结果已失效，仅供查看"}
+    {scan.pending ? " · 上次请求仍在后台，请稍后重试" :
+      retry && <button onClick={scan.run}>重试</button>}
+  </div>
+}
+
+export function RefreshNote({ scan }: { scan:Scan }) {
+  return scan.count ? <span className="medium">刷新将移除 {scan.count} 项勾选</span> :
+    scan.removed ? <span role="status">已移除 {scan.removed} 项勾选</span> : null
 }

@@ -16,7 +16,8 @@ export function CustomSelect({ label, value, options, onChange }: Props) {
     ref.current.open = false
     ref.current.querySelector("summary")?.focus()
   }
-  return <details ref={ref} onKeyDown={e => {
+  return <details className="choice" ref={ref} onKeyDown={e => {
+    if (!e.currentTarget.open && e.key === "Escape" || e.nativeEvent.isComposing) return
     if (e.key === "Escape") { e.preventDefault(); close(); return }
     if (!["ArrowDown","ArrowUp","Home","End"].includes(e.key)) return
     e.preventDefault()
@@ -30,7 +31,7 @@ export function CustomSelect({ label, value, options, onChange }: Props) {
   }} onBlur={e => {
     if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
   }}>
-    <summary>{label} · {value}<ChevronDown /></summary>
+    <summary aria-label={label+" "+value}><span>{value}</span><ChevronDown /></summary>
     <div>{options.map(option => <button type="button" key={option} aria-pressed={option === value}
       onClick={() => { onChange(option); close() }}>{option}{option === value && <Check />}</button>)}</div>
   </details>

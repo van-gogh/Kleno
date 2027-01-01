@@ -1,26 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { BookOpen, RefreshCw, ShieldCheck, Square } from "lucide-react"
+import { Archive, ClipboardCheck, Info, LockKeyhole, ScrollText } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { preview } from "../lib/ipc"
+import { Tabs } from "./Controls"
 
-interface Props {
-  title: string
-  readOnly: boolean
-  monitor: boolean
-  busy: boolean
-  scan: () => void
-  cancel: () => void
-  onNotices: () => void
+export const pages = ["清理","软件","优化","分析","状态"] as const
+export type Page = typeof pages[number]
+const links = [
+  ["confirm","核对清单",ClipboardCheck],["quarantine","恢复仓",Archive],
+  ["about","关于 Kleno",Info],["notices","开源许可",ScrollText],
+] as const
+export type PanelName = typeof links[number][0]
+export function ModeBadge() {
+  return <span className="mode" tabIndex={0} role="note" aria-label={(preview?"示例数据，":"")+"只读模式，所有执行操作已锁定"}
+    title="只读模式，所有执行操作已锁定">
+    {preview && <span>示例数据</span>}<LockKeyhole /><span className="mode-text">只读模式</span></span>
 }
-
-export function TopBar({ title, readOnly, monitor, busy, scan, cancel, onNotices }: Props) {
+export function TopBar({ page, count, go, open }: {
+  page:Page, count:number, go:(p:Page,keyboard:boolean)=>void, open:(p:PanelName)=>void
+}) {
+  const [menu,setMenu] = useState(false)
+  const brand = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    document.querySelector<HTMLElement>(".menu button")?.focus()
+    function outside(e:PointerEvent) {
+      if (!(e.target as Element).closest(".brand")) setMenu(false)
+    }
+    document.addEventListener("pointerdown",outside)
+    return () => document.removeEventListener("pointerdown",outside)
+  },[menu])
   return <header>
-    <h1>{title}</h1>
-    <span className="badge mode"><ShieldCheck />{preview && "示例数据 · "}{readOnly ? "只读模式" : "预览模式"}</span>
-    <div className="spacer" />
-    <button className="quiet" onClick={onNotices}><BookOpen />第三方许可</button>
-    <button disabled={!busy} onClick={cancel} title={monitor ? "停止轮询" : "停止等待并忽略本次结果"}><Square />取消</button>
-    <button className="primary" disabled={busy && !monitor} onClick={scan}>
-      <RefreshCw className={busy && !monitor ? "spin" : ""} />{monitor ? busy ? "刷新" : "恢复监控" : busy ? "扫描中" : "重新扫描"}
-    </button>
+    <div className="brand" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false) }}>
+      <button aria-label="Kleno 菜单" ref={brand} aria-haspopup="menu" aria-expanded={menu}
+        onMouseDown={e => { if (menu) e.preventDefault() }}
+        onClick={() => setMenu(!menu)}><span className="mark"><i/></span></button>
+      {menu && <div className="menu" role="menu" onKeyDown={e => {
+        if (e.nativeEvent.isComposing) return
+        const all = [...e.currentTarget.querySelectorAll("button")]
+        const i = all.indexOf(document.activeElement as HTMLButtonElement)
+        if (e.key==="Escape") { e.preventDefault(); setMenu(false); brand.current?.focus(); return }
+        const next = ({Home:0,End:3,ArrowDown:(i+1)%4,ArrowUp:(i+3)%4} as Record<string,number>)[e.key]
+        if (next != null) { e.preventDefault(); all[next].focus() }
+      }}>
+        {links.map(([id,label,Icon]) => <button role="menuitem" key={id}
+          onClick={() => { setMenu(false); brand.current?.focus(); open(id) }}>
+          <Icon/>{label}{id==="confirm" && <span className="push">{count}</span>}</button>)}
+      </div>}
+    </div>
+    <Tabs dock options={[...pages]} value={page} change={(p,k) => go(p as Page,k)}/>
+    <div className="row push">{count>0 && <button className="soft" onClick={() => open("confirm")}>
+      核对 {count} 项</button>}<ModeBadge/></div>
   </header>
 }

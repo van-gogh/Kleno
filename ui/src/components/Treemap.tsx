@@ -2,108 +2,105 @@
 import { hierarchy, treemap, treemapSquarify } from "d3-hierarchy"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { bytes } from "./review"
+import { colors, inside, type Tile } from "./diskModel"
 
-export interface Tile {
-  id: string | null
-  name: string
-  value: number
-  color: string
-  parts?: { color: string, value: number }[]
+function fit(ctx:CanvasRenderingContext2D, text:string, width:number) {
+  if (ctx.measureText(text).width<=width) return text
+  const chars = Array.from(text)
+  let low=0, high=chars.length
+  while (low<high) {
+    const n = Math.ceil((low+high)/2)
+    if (ctx.measureText(chars.slice(0,n).join("")+"…").width<=width) low=n
+    else high=n-1
+  }
+  return chars.slice(0,low).join("")+"…"
 }
 
-export function Treemap({ tiles, selected, choose, open }: {
-  tiles: Tile[], selected: string | null, choose: (id: string | null) => void, open: (id: string | null) => void
+export function Treemap({ tiles,active,hover,open }: {
+  tiles:Tile[],active?:Tile,hover:(t?:Tile)=>void,open:(t:Tile)=>void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0, ratio: 1 })
-  const [hover, setHover] = useState<{ tile: Tile, x: number, y: number }>()
-  const { width, height, ratio } = size
+  const [{ w,h,dpi },size] = useState({w:0,h:0,dpi:1})
   useLayoutEffect(() => {
     const el = canvas.current!
+    let mq:MediaQueryList
     function resize() {
-      setSize({ width: el.clientWidth, height: el.clientHeight, ratio: window.devicePixelRatio || 1 })
+      mq?.removeEventListener("change",resize)
+      mq = matchMedia("(resolution: "+devicePixelRatio+"dppx)")
+      mq.addEventListener("change",resize)
+      size({w:el.clientWidth,h:el.clientHeight,dpi:devicePixelRatio})
     }
-    const observer = new ResizeObserver(resize)
-    observer.observe(el)
-    window.addEventListener("resize", resize)
-    return () => { observer.disconnect(); window.removeEventListener("resize", resize) }
-  }, [])
-  const rects = useMemo(() => layout(tiles, width, height), [tiles, width, height])
-
+    const ro = new ResizeObserver(resize)
+    ro.observe(el)
+    resize()
+    return () => { ro.disconnect(); mq.removeEventListener("change",resize) }
+  },[])
+  const boxes = useMemo(() => {
+    const container = { name:"", value:0, color:"" }
+    const root = hierarchy<Tile>(container,n => n===container?tiles:null).sum(t => t.value)
+    const gap = w<900?3:4
+    const rects = treemap<Tile>().tile(treemapSquarify).size([w,h]).paddingInner(gap)(root).children ?? []
+    const used = new Map<Tile,string>()
+    return rects.map((rect,i) => {
+      const neighbors = rects.slice(0,i).filter(other =>
+        Math.max(rect.x0,other.x0)-Math.min(rect.x1,other.x1)<=gap+.01 &&
+        Math.max(rect.y0,other.y0)-Math.min(rect.y1,other.y1)<=gap+.01)
+      const color = colors.map((_,j) => colors[(i+j)%colors.length])
+        .find(c => neighbors.every(n => used.get(n.data)!==c)) ?? rect.data.color
+      used.set(rect.data,color)
+      return { ...rect, color }
+    })
+  },[tiles,w,h])
   useLayoutEffect(() => {
     const el = canvas.current!
-    el.width = Math.round(width * ratio)
-    el.height = Math.round(height * ratio)
-    const ctx = el.getContext("2d")!
-    ctx.scale(ratio, ratio)
-    for (const { data, x0, y0, x1, y1 } of rects) {
-      const w = x1 - x0, h = y1 - y0
-      if (w < 1 || h < 1) continue
-      ctx.fillStyle = data.color
-      ctx.fillRect(x0, y0, w, h)
-      if (data.parts?.length && w > 65 && h > 70) {
-        const parts = data.parts.map(p => ({ ...p, id: null, name: "" })).sort((a,b) => b.value - a.value)
-        for (const part of layout(parts, w, h - 44)) {
-          ctx.fillStyle = part.data.color
-          ctx.fillRect(x0 + part.x0, y0 + 44 + part.y0, part.x1 - part.x0, part.y1 - part.y0)
-        }
-      }
-      const shade = ctx.createLinearGradient(x0, y0, x0, y1)
-      shade.addColorStop(0, "#ffffff25")
-      shade.addColorStop(1, "#00183338")
-      ctx.fillStyle = shade
-      ctx.fillRect(x0, y0, w, h)
-      if (w < 42 || h < 24) continue
+    el.width = Math.round(w*dpi)
+    el.height = Math.round(h*dpi)
+    const ctx = el.getContext("2d")
+    if (!ctx) return
+    ctx.scale(dpi,dpi)
+    ctx.textAlign="center"
+    ctx.textBaseline="middle"
+    for (const {data,color,x0,y0,x1,y1} of boxes) {
+      const width=x1-x0, height=y1-y0, x=(x0+x1)/2, y=(y0+y1)/2
+      if (width<1 || height<1) continue
       ctx.save()
       ctx.beginPath()
-      ctx.rect(x0 + 5, y0, w - 12, h)
+      ctx.roundRect(x0,y0,width,height,Math.min(6,width/2,height/2))
       ctx.clip()
-      ctx.fillStyle = "white"
-      ctx.font = "600 13px Segoe UI, Microsoft YaHei UI"
-      const short = data.name.slice(0, 5) + "…"
-      const label = ctx.measureText(data.name).width <= w - 16 ? data.name : short
-      const fits = ctx.measureText(label).width <= w - 16
-      if (fits) ctx.fillText(label, x0 + 8, y0 + 18)
-      ctx.font = "12px Segoe UI"
-      const amount = bytes(data.value)
-      if ((!fits || h > 46) && ctx.measureText(amount).width <= w - 16) {
-        ctx.fillText(amount, x0 + 8, y0 + (fits ? 36 : 18))
+      ctx.fillStyle=color
+      ctx.fill()
+      if (data===active) {
+        ctx.fillStyle="#ffffff14"
+        ctx.fill()
+        ctx.strokeStyle="#ffffffbf"
+        ctx.lineWidth=4
+        ctx.stroke()
+      }
+      if (width>=64 && height>=32) {
+        const both = width>=112 && height>=64
+        ctx.font='500 14px "Segoe UI Variable","Microsoft YaHei UI",sans-serif'
+        ctx.fillStyle="#fff"
+        ctx.shadowColor="#160b07"
+        ctx.shadowBlur=3
+        ctx.strokeStyle="rgba(28,18,14,.32)"
+        ctx.lineWidth=2
+        const label=fit(ctx,data.name,width-16)
+        ctx.strokeText(label,x,y-(both?11:0))
+        ctx.fillText(label,x,y-(both?11:0))
+        if (both) {
+          ctx.font='13px "Segoe UI Variable",sans-serif'
+          ctx.strokeText(bytes(data.value),x,y+11)
+          ctx.fillText(bytes(data.value),x,y+11)
+        }
       }
       ctx.restore()
     }
-  }, [rects, width, height, ratio])
-
-  const frame = useRef(0)
-  useLayoutEffect(() => {
-    setHover(undefined)
-    return () => cancelAnimationFrame(frame.current)
-  }, [rects])
-  function hit(x: number, y: number) {
-    return rects.find(r => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1)?.data
+  },[boxes,w,h,dpi,active])
+  const hit = (e:React.MouseEvent) => {
+    const r=e.currentTarget.getBoundingClientRect()
+    return boxes.find(b => inside((e.clientX-r.left)*w/r.width,(e.clientY-r.top)*h/r.height,b))?.data
   }
-  return <div className="map">
-    <canvas ref={canvas} aria-label="磁盘占用矩形图，可在目录列表中选择或打开项目"
-      onPointerMove={e => {
-        const { offsetX: x, offsetY: y } = e.nativeEvent
-        cancelAnimationFrame(frame.current)
-        frame.current = requestAnimationFrame(() => {
-          const tile = hit(x, y)
-          setHover(tile && { tile, x, y })
-        })
-      }}
-      onPointerLeave={() => { cancelAnimationFrame(frame.current); setHover(undefined) }}
-      onClick={e => { const tile = hit(e.nativeEvent.offsetX, e.nativeEvent.offsetY); if (tile) choose(tile.id) }}
-      onDoubleClick={e => { const tile = hit(e.nativeEvent.offsetX, e.nativeEvent.offsetY); if (tile) open(tile.id) }} />
-    {rects.filter(r => r.data.id === selected || r.data === hover?.tile).map(r =>
-      <div key={r.data.id} className="outline" style={{ left: r.x0, top: r.y0, width: r.x1-r.x0, height: r.y1-r.y0 }} />)}
-    {hover && <div className="tip" style={{ left: Math.max(0, Math.min(hover.x + 12, width - 198)),
-      top: hover.y > height - 76 ? hover.y - 72 : hover.y + 12 }}>
-      <b>{hover.tile.name}</b>{bytes(hover.tile.value)}</div>}
-  </div>
-}
-
-function layout(tiles: Tile[], width: number, height: number) {
-  const container = { name: "", id: null, value: 0, color: "" }
-  const root = hierarchy<Tile>(container, d => d === container ? tiles : null).sum(t => t.value)
-  return treemap<Tile>().tile(treemapSquarify).size([width, height]).paddingInner(2)(root).children ?? []
+  return <canvas ref={canvas} aria-hidden="true" className="map"
+    onPointerMove={e => hover(hit(e))} onPointerLeave={() => hover()}
+    onClick={e => { const tile=hit(e); if (tile && e.detail===1) open(tile) }}/>
 }

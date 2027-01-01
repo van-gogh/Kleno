@@ -1,153 +1,122 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { Archive, ClipboardCheck, Eraser } from "lucide-react"
-import { Sidebar, menu } from "./components/Sidebar"
-import { TopBar } from "./components/TopBar"
-import { NoticesModal } from "./components/NoticesModal"
+import { TopBar, pages, type Page, type PanelName } from "./components/TopBar"
+import { NoticesModal, About } from "./components/NoticesModal"
 import { ConfirmDrawer } from "./components/ConfirmDrawer"
 import { QuarantineDrawer } from "./components/QuarantineDrawer"
-import { Empty, Risk } from "./components/Controls"
-import { application, bytes, candidate, eligible, startup } from "./components/review"
-import { cleanExample, diskExample, startupExample, uninstallExample } from "./components/examples"
-import { ipc, preview } from "./lib/ipc"
-import type { AppInfo, ModuleKind, CleanScanSnapshot, DiskScanSnapshot, StartupScanSnapshot, UninstallScanSnapshot } from "./types/kleno"
+import { useSnapshots, type Source } from "./components/useSnapshots"
+import { ipc } from "./lib/ipc"
+import type { AppInfo } from "./types/kleno"
 import { CleanPage } from "./pages/CleanPage"
-import { UninstallPage } from "./pages/UninstallPage"
+import { SoftwarePage } from "./pages/SoftwarePage"
+import { OptimizePage } from "./pages/OptimizePage"
 import { DiskPage } from "./pages/DiskPage"
-import { StartupPage } from "./pages/StartupPage"
-import "./styles.css"
 
-const MonitorPage = lazy(() => import("./pages/MonitorPage").then(m => ({ default:m.MonitorPage })))
-
-interface Snapshots {
-  clean?: CleanScanSnapshot
-  uninstall?: UninstallScanSnapshot
-  disk?: DiskScanSnapshot
-  startup?: StartupScanSnapshot
-}
-
-const scans = {
-  clean: async () => {
-    const data = await ipc.scanClean()
-    return preview && !data.candidates.length ? cleanExample() : data
-  },
-  uninstall: async () => {
-    const data = await ipc.scanUninstall()
-    return preview && !data.apps.length ? uninstallExample() : data
-  },
-  disk: async () => {
-    const data = await ipc.scanDisk()
-    return preview && !data.nodes.length ? diskExample() : data
-  },
-  startup: async () => {
-    const data = await ipc.scanStartup()
-    return preview && !data.items.length && !data.suggestions.length ? startupExample() : data
-  },
-}
-
-function catalog(data: Snapshots) {
-  const apps = new Map(data.uninstall?.apps.map(a => [a.id, application(a)]))
-  return eligible([
-    ...data.clean?.candidates.map(c => candidate(c)) ?? [],
-    ...apps.values(),
-    ...data.uninstall?.leftovers.map(l => candidate(l.candidate,
-      apps.has(l.appId) ? apps.get(l.appId)?.reason : "未匹配应用")) ?? [],
-    ...data.startup?.items.map(startup) ?? [],
-  ])
-}
-
+const MonitorPage = lazy(() => import("./pages/MonitorPage"))
+const themes = ["clean","software","optimize","disk","monitor"]
+const title = () => [...document.querySelectorAll<HTMLElement>(".page:not([hidden]) h1")].find(h => h.offsetWidth)
 function App() {
-  const [active, setActive] = useState<ModuleKind>("clean")
-  const [panel, setPanel] = useState<"notices" | "quarantine" | "confirm" | null>(null)
-  const [info, setInfo] = useState<AppInfo>()
-  const [data, setData] = useState<Snapshots>({})
-  const [selected, setSelected] = useState(new Set<string>())
-  const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState("")
-  const [refresh, setRefresh] = useState(0)
-  const request = useRef(0)
-  const readOnly = info?.readOnly !== false
-  const available = useMemo(() => catalog(data), [data])
-  const items = [...selected].flatMap(id => available.get(id) ?? [])
-  const total = (field: "allocatedBytes" | "logicalBytes") => bytes(items.reduce((s,i) => s + i[field], 0))
-  function toggle(id: string) {
-    if (!available.has(id)) return
-    setSelected(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-  const selection = { selected, available, toggle }
-
-  async function scan(page: ModuleKind) {
-    const token = ++request.current
-    setBusy(true)
-    setStatus("")
-    if (page === "monitor") { setRefresh(n => n + 1); return }
-    try {
-      const result = await scans[page]()
-      if (request.current !== token) return
-      const next = { ...data, [page]:result }
-      const valid = catalog(next)
-      setSelected(ids => new Set([...ids].filter(id => valid.has(id))))
-      setData(next)
-    } catch {
-      if (request.current === token) setStatus("扫描失败，请重新扫描。" + (data[page] ? "当前显示上次结果。" : ""))
-    } finally {
-      if (request.current === token) setBusy(false)
+  const [page,setPage] = useState<Page>("清理")
+  const [prior,setPrior] = useState<Page>()
+  const [segment,setSegment] = useState<"uninstall"|"startup">("uninstall")
+  const [panel,open] = useState<PanelName>()
+  const [info,setInfo] = useState<AppInfo>()
+  const [detail,setDetail] = useState(false)
+  const [returnTo,setReturnTo] = useState(false)
+  const { source,selection } = useSnapshots()
+  const clean = source("clean")
+  const accepted = useRef<number>(undefined)
+  const full = page==="清理" && detail && clean.status !== "busy" && (!panel || accepted.current===clean.version)
+  const keyboard = useRef(false)
+  const focusBack = useRef<HTMLElement | null>(null)
+  const active = page==="清理" ? clean : page==="软件" ? source(segment) :
+    page==="优化" ? source("startup","optimize") : page==="分析" ? source("disk") : undefined
+  useEffect(() => { void ipc.getAppInfo().then(setInfo,() => setInfo(undefined)) },[])
+  useLayoutEffect(() => {
+    if (!keyboard.current) title()?.focus()
+    keyboard.current = false
+  },[page])
+  useEffect(() => {
+    if (panel || page!=="清理" || clean.status!=="done" || accepted.current===clean.version) return
+    accepted.current = clean.version
+    setDetail(true)
+  },[clean.version,clean.status,panel,page])
+  function navigate(next:Page,viaKey=false,tab?:typeof segment) {
+    if (page===next && (!tab || tab===segment)) return
+    active?.stop()
+    if (next!==page) {
+      if (page==="清理") setDetail(false)
+      keyboard.current = viaKey
+      setPrior(page)
+      setPage(next)
     }
+    if (tab) setSegment(tab)
+    const target:Source | undefined = next==="软件" ? tab ?? segment : next==="分析" ? "disk" : undefined
+    if (target && !source(target).status) source(target).run()
+  }
+  function show(p:PanelName) {
+    focusBack.current = document.activeElement as HTMLElement
+    open(p)
+  }
+  function close() {
+    open(undefined)
+    const el = focusBack.current
+    if (el && el.offsetWidth && !el.matches(":disabled")) el.focus()
+    else title()?.focus()
+  }
+  function shortcuts(e:KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing || panel) return
+    if (e.ctrlKey && e.key.toLowerCase()==="f") {
+      const input = [...document.querySelectorAll<HTMLInputElement>('input[type="search"]')].find(i => i.offsetWidth)
+      if (input) { e.preventDefault(); input.select() }
+    }
+    if (e.key!=="Escape") return
+    const log = document.querySelector<HTMLDetailsElement>(".page:not([hidden]) details[open]:not(.choice)")
+    if (log) { log.open=false; log.querySelector("summary")?.focus(); return }
+    const drop = document.querySelector<HTMLDetailsElement>("details.choice[open]")
+    if (drop) { drop.open=false; drop.querySelector("summary")?.focus(); return }
+    if (active?.status==="busy") { active.stop(); return }
+    const inline = [...document.querySelectorAll<HTMLButtonElement>('[data-detail][aria-expanded="true"]')]
+      .find(el => el.offsetWidth)
+    if (inline) { inline.click(); inline.focus(); return }
+    if (full) setDetail(false)
   }
   useEffect(() => {
-    void ipc.getAppInfo().then(setInfo, () => setInfo(undefined))
-    void scan("clean")
-  }, [])
-  function navigate(page: ModuleKind) {
-    if (page === active) return
-    request.current++
-    setActive(page)
-    setStatus("")
-    setBusy(false)
-    if (page === "monitor" || !data[page]) void scan(page)
-  }
-  function cancel() {
-    request.current++
-    setBusy(false)
-    if (active !== "monitor") setStatus("已取消等待，本次扫描结果将被忽略。")
-  }
-  const close = () => setPanel(null)
-  return <div className="shell">
-    <Sidebar active={active} onChange={navigate} version={info?.version} />
-    <TopBar title={menu[active].label} readOnly={readOnly} monitor={active === "monitor"}
-      busy={busy} scan={() => scan(active)} cancel={cancel} onNotices={() => setPanel("notices")} />
+    // A second pointer press during the stage swap can leave focus on the document.
+    window.addEventListener("keydown",shortcuts)
+    return () => window.removeEventListener("keydown",shortcuts)
+  })
+  const theme = (p:Page) => themes[pages.indexOf(p)]
+  return <div className={"shell"+(full?" full":"")}>
+    {prior && <div className={"sky "+theme(prior)}/>}
+    <div key={page} className={"sky "+theme(page)+(prior?" in":"")} onAnimationEnd={() => setPrior(undefined)}/>
+    <button className="skip" onClick={() => title()?.focus()}>跳至主内容</button>
+    {!full && <TopBar page={page} count={selection.items.length} go={navigate} open={show}/>}
     <main>
-      {status && <div role="status">{status}</div>}
-      {active !== "monitor" && !data[active] && <Empty>{busy ? "正在扫描…" : "暂无扫描结果"}</Empty>}
-      {active === "clean" && data.clean && <CleanPage data={data.clean} selection={selection} />}
-      {active === "uninstall" && data.uninstall && <UninstallPage data={data.uninstall} selection={selection} />}
-      {active === "disk" && data.disk && <DiskPage key={data.disk.generation} data={data.disk} />}
-      {active === "monitor" && <Suspense fallback={<Empty>加载监控…</Empty>}>
-        <MonitorPage running={busy} refresh={refresh} /></Suspense>}
-      {active === "startup" && data.startup && <StartupPage data={data.startup} selection={selection}
-        clean={() => navigate("clean")} />}
+      <div className="page" hidden={page!=="清理"}>
+        <CleanPage scan={clean} selection={selection} full={full} setFull={setDetail} confirm={() => show("confirm")}/>
+      </div>
+      <div className="page" hidden={page!=="软件"}>
+        <h1 tabIndex={-1} className="sr">软件</h1>
+        <SoftwarePage segment={segment} change={t => navigate("软件",false,t)} selection={selection}
+          uninstall={source("uninstall")} startup={source("startup")}/>
+      </div>
+      <div className="page" hidden={page!=="优化"}>
+        <OptimizePage scan={source("startup","optimize")} viewing={returnTo} setViewing={setReturnTo}
+          go={to => navigate(to,false,to==="软件"?"startup":undefined)}/>
+      </div>
+      <div className="page" hidden={page!=="分析"}>
+        <h1 tabIndex={-1} className="sr">分析</h1>
+        <DiskPage scan={source("disk")}/>
+      </div>
+      {page==="状态" && <div className="page"><h1 tabIndex={-1} className="sr">状态</h1>
+        <Suspense fallback={<p role="status">载入采样视图…</p>}><MonitorPage/></Suspense></div>}
     </main>
-    <footer>
-      <b aria-live="polite">已选 {items.length} 项</b>
-      {(["low","medium","high"] as const).map(r => <Risk key={r} risk={r} count={items.filter(i => i.risk === r).length} />)}
-      <div className="totals"><span>实占 <b>{total("allocatedBytes")}</b></span>
-        <span>逻辑 <b>{total("logicalBytes")}</b></span></div>
-      <div className="spacer" />
-      <button className="quiet" disabled={!items.length} onClick={() => setSelected(new Set())}><Eraser />清空勾选</button>
-      <button onClick={() => setPanel("quarantine")}><Archive />恢复仓</button>
-      <button className="primary" disabled={!items.length} onClick={() => setPanel("confirm")}>
-        <ClipboardCheck />核对跨页清单</button>
-    </footer>
-    {panel === "notices" && <NoticesModal onClose={close} />}
-    {panel === "quarantine" && <QuarantineDrawer readOnly={readOnly} onClose={close} />}
-    {panel === "confirm" && <ConfirmDrawer items={items} remove={toggle} readOnly={readOnly} onClose={close} />}
+    {panel==="confirm" && <ConfirmDrawer selection={selection} onClose={close}/>}
+    {panel==="quarantine" && <QuarantineDrawer onClose={close}/>}
+    {panel==="notices" && <NoticesModal onClose={close}/>}
+    {panel==="about" && <About info={info} onClose={close}/>}
   </div>
 }
-
-createRoot(document.getElementById("root")!).render(<App />)
+createRoot(document.getElementById("root")!).render(<App/>)

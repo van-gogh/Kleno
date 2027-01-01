@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.disk { height:100%; display:grid; grid-template-columns:215px minmax(0,1fr); grid-template-rows:112px minmax(0,1fr);
+  gap:0 20px; padding:4px 28px 24px }
+.disk-brand { display:grid; place-items:center }
+.disk aside,.map-side { display:flex; flex-direction:column; min-height:0 }
+.disk aside { grid-column:1; grid-row:2; text-align:center }
+.disk h2 { font-size:24px; line-height:32px }
+.disk .tabs { margin:10px auto 8px }
+.rank button { width:100%; min-height:44px; justify-content:flex-start; text-align:left; gap:12px }
+.rank button span { display:block; min-width:0 }
+.rank b { display:block; font-weight:500; line-height:20px }
+.rank small { display:block; line-height:18px; font-size:12px }
+.rank svg { color:#edc398 }
+.rank .hot,.rank [aria-pressed=true] { background:var(--soft) }
+.rank button:focus-visible { outline-offset:-2px }
+.map-side { grid-column:2; grid-row:1/-1 }
+.crumbs { min-height:44px; margin-bottom:8px; gap:2px; font-size:13px }
+.crumbs button { min-width:32px; padding:0 6px; max-width:18% }
+.crumbs .choice button { max-width:none }
+.crumbs>button:nth-child(-n+2),.crumbs>button:last-child { flex:none }
+.crumbs .push { text-align:right; flex:1; color:#e5c59d }
+.map-box { min-height:0; flex:1; overflow:hidden }
+.map { display:block; width:100%; height:100%; cursor:pointer }
+.disk-foot { min-height:46px; max-height:110px; overflow:auto; padding:0 4px }
+.disk-foot .push { flex:none }
+@media(max-width:1100px),(max-height:740px) {
+  .disk { grid-template-columns:192px minmax(0,1fr); padding:4px 20px 16px; column-gap:16px }
+}
+@media(max-width:1039px) { .disk { grid-template-columns:180px minmax(0,1fr) } }

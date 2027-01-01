@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.results,.software { display:flex; flex-direction:column; height:100%; padding:0 40px; color:var(--muted) }
+.results { animation:fade .18s var(--ease) }
+.results-head { min-height:60px; padding-top:10px; gap:14px; font-size:13px; flex-wrap:wrap }
+.results h1,.results b, .software b { color:var(--text) }
+.filters { min-height:52px; padding-bottom:8px; flex-wrap:wrap }
+.groups,.software .scroll { margin:0 -6px; padding:0 6px 6px }
+.group { margin-bottom:6px }
+.group-head { width:100%; justify-content:flex-start; gap:14px; min-height:56px; padding:0 18px; background:#ffffff07 }
+.group-head:enabled:hover { background:#ffffff10 }
+.group-head svg:nth-child(2) { color:#a5c9f4; width:18px; height:18px }
+.estimate { color:var(--blue); white-space:nowrap }
+.clean-grid,.app-row,.run-row { display:grid; align-items:center; font-size:13px; border-bottom:1px solid #ffffff0c }
+.clean-grid { min-height:52px; margin-left:28px; grid-template-columns:40px minmax(0,1fr) 160px 128px 128px 152px 156px }
+.clean-grid.labels { min-height:32px; font-size:12px }
+.clean-grid>span:nth-child(n+4) { text-align:right }
+.clean-grid>button:last-child,.app-row>button:last-child { justify-self:end }
+.name { display:block; text-align:left; padding:4px 14px 4px 0; white-space:normal; max-width:100%; width:100%; min-width:0 }
+.name b,.name small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.name b { font-size:14px; font-weight:500 }
+.name:enabled:hover,.name:enabled:active { background:transparent; transform:none }
+.clean-grid:hover,.app-row:hover,.run-row:hover,.app-row:focus-within,.run-row:focus-within { border-radius:10px; background:#ffffff0d }
+.restriction { overflow-wrap:anywhere; line-height:20px; padding:4px 0 }
+.restriction small { display:block; font-size:12px }
+.restriction .inline { display:flex; font-size:12px }
+.detail { background:#ffffff06; font-size:13px; padding:12px 16px; border-radius:10px;
+  line-height:24px; margin:4px 0 8px 68px; overflow-wrap:anywhere }
+.detail .row { flex-wrap:wrap }
+.detail .path { margin:4px 0 }
+.lock-query { margin-top:8px }
+.lock-query button { background:var(--soft) }
+.pager { justify-content:center }
+.pick,.locked { width:36px; height:36px; justify-content:center }
+.pick,.pick input { cursor:pointer }
+.pick input { accent-color:#9ad0ff; width:16px; height:16px }
+.locked { color:#adb4c1 }
+footer { min-height:76px; border-top:1px solid var(--line); font-size:13px }
+footer .row { gap:16px; flex-wrap:wrap }
+.software { padding:6px 36px 24px }
+.toolbar { flex-wrap:wrap }
+.hint { font-size:12px; min-height:28px; padding-left:6px }
+.app-row { grid-template-columns:44px 48px minmax(0,1fr) 130px 138px 230px 120px; min-height:60px }
+.app-row>button:last-child span { opacity:0 }
+.app-row:is(:hover,:focus-within)>button:last-child span { opacity:1 }
+.app-row .size { padding-right:32px; text-align:right }
+.monogram { display:grid; place-items:center; border-radius:10px; width:32px; height:32px; font-weight:600;
+  background-image:linear-gradient(#ffffff23,transparent); color:white; font-size:16px; box-shadow:inset 0 1px 0 #ffffff25 }
+.run-row { min-height:56px; grid-template-columns:44px 48px minmax(0,1fr) 160px 104px }
+.source { font-size:13px; font-weight:500; margin:12px 8px 4px; color:#d9ced1 }
+.run-state { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-right:8px }
+.run-state i { display:block; width:34px; height:18px; border-radius:9px; background:#615c61; padding:2px }
+.run-state i::after { display:block; content:""; width:14px; height:14px; border-radius:50%; background:#fff }
+.run-state .on { background:#3ba67c }
+.run-state .on::after { margin-left:auto }
+@media(max-width:1160px),(max-height:740px) {
+  .software { padding:6px 24px 16px }
+  .results { padding:0 24px }
+  .results-head { min-height:54px; gap:8px }
+  .filters { min-height:50px }
+  footer { min-height:68px }
+  .clean-grid { grid-template-columns:40px minmax(0,1fr) 150px 106px 134px 92px }
+  .clean-grid .logical,.clean-grid .name small { display:none }
+  .app-row { grid-template-columns:40px 44px minmax(0,1fr) 82px 130px 185px 112px }
+}
+@media(max-width:1039px) {
+  .toolbar .search { width:185px }
+  .toolbar { gap:3px }
+  footer .row { gap:6px }
+  .results-head { font-size:12px }
+  .results-head button { padding:0 6px }
+  .results-head .mode>span { margin:0 }
+}

@@ -45,9 +45,18 @@ export function uninstallExample(): UninstallScanSnapshot {
     source:(["win32Registry","msi","storeMsix","unregistered","storeMsix"] as const)[i],
     wsl:i === 2 ? "distroData" : "none", size:size([958,482,706,240,135][i]), requiresAdmin:i===1, protectedReason:null,
   }))
+  for (const [name,publisher,version,mb] of [
+    ["Affinity Photo","Serif","2.5",1280],["Obsidian","Obsidian","1.8",352],
+    ["Firefox","Mozilla","134",283],["Blender","Blender Foundation","4.3",864],
+    ["VLC media player","VideoLAN","3.0",174],
+  ] as const) apps.push({ ...apps[0], id:"app"+apps.length, name, publisher, version,
+    installLocation:"C:\\Demo\\"+name, size:size(mb) })
   return { generation:0, apps, leftovers:[{ appId:"app0", candidate:{
     ...cleanExample().candidates[8], module:"uninstall", id:"left0", displayName:"Code 用户缓存",
     displayPath:"C:\\Demo\\AppData\\Code\\Cache", evidence:["目录与产品名匹配","发布商一致"],
+  } }, { appId:"app2", candidate:{
+    ...cleanExample().candidates[1], module:"uninstall", id:"left2", displayName:"发行版目录",
+    displayPath:"C:\\Demo\\Ubuntu", evidence:["与发行版安装位置关联"],
   } }] }
 }
 

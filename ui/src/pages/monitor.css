@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.monitor { height:100%; padding:8px 32px 0; display:flex; flex-direction:column; overflow:auto }
+.metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px }
+.metric { position:relative; background:#ffffff0a; box-shadow:inset 0 0 0 1px #ffffff0f; border-radius:12px;
+  padding:16px; height:140px; display:flex; flex-direction:column; gap:8px; color:var(--muted); font-size:13px }
+.metric strong { color:var(--text); font-size:26px; line-height:32px; font-weight:600 }
+.metric small { font-weight:400 }
+.metric>small,.metric>.bar,.trend { margin-top:auto }
+.metric .orb { position:absolute; right:20px; top:calc(50% - 32px) }
+.trend { width:100%; height:36px }
+.bar { height:5px; width:100%; background:#ffffff16; border-radius:5px; overflow:hidden }
+.bar i { display:block; height:100%; background:#aacaff; border-radius:inherit }
+.process-tools { min-height:44px; color:var(--muted) }
+.process-tools h3 { color:white; margin-right:10px }
+.process-tools .push { color:var(--warn); font-size:13px }
+.processes { min-height:146px }
+.processes table { width:100%; table-layout:fixed; border-spacing:0; font-size:13px }
+.processes th,.processes td { height:36px; text-align:right; padding:0 14px }
+.processes th { position:sticky; top:0; z-index:1; height:32px; color:var(--muted);
+  font-weight:500; background:#1d1a14; border-bottom:1px solid var(--line) }
+.processes th:first-child { width:46%; text-align:left }
+.processes th:nth-child(2) { width:12% }
+.processes th:nth-child(3) { width:24% }
+.processes button { padding:0; width:100%; justify-content:flex-start }
+.processes button:focus-visible { outline-offset:-2px }
+.processes tr:hover,.processes tr[aria-selected=true] { background:var(--soft) }
+.usage { display:flex; align-items:center; justify-content:space-between; width:150px; margin-left:auto }
+.usage .bar { width:76px; height:4px }
+.usage i { background:#83dbbd }
+.process-path { display:flex; align-items:center; padding:4px 12px; min-height:44px; max-height:94px; overflow:auto }
+@media(max-width:1100px),(max-height:740px) {
+  .monitor { padding:8px 20px 0 }
+  .metrics { gap:8px; margin-bottom:8px }
+  .metric { height:124px; padding:12px; gap:4px }
+  .metric .orb { right:12px }
+  .metric strong { font-size:23px }
+}
+@media(max-width:919px) { .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) } }
