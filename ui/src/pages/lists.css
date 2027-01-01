@@ -56,13 +56,11 @@ footer .row { gap:16px; flex-wrap:wrap }
 .app-row .size { padding-right:32px; text-align:right }
 .monogram { display:grid; place-items:center; border-radius:10px; width:32px; height:32px; font-weight:600;
   background-image:linear-gradient(#ffffff23,transparent); color:white; font-size:16px; box-shadow:inset 0 1px 0 #ffffff25 }
-.run-row { min-height:56px; grid-template-columns:44px 48px minmax(0,1fr) 160px 104px }
+.run-row { min-height:56px; grid-template-columns:44px 48px minmax(0,1fr) 160px 140px 88px }
 .source { font-size:13px; font-weight:500; margin:12px 8px 4px; color:#d9ced1 }
 .run-state { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-right:8px }
-.run-state i { display:block; width:34px; height:18px; border-radius:9px; background:#615c61; padding:2px }
-.run-state i::after { display:block; content:""; width:14px; height:14px; border-radius:50%; background:#fff }
-.run-state .on { background:#3ba67c }
-.run-state .on::after { margin-left:auto }
+.intent { color:var(--blue); text-align:center }
+.run-state::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor }
 @media(max-width:1160px),(max-height:740px) {
   .software { padding:6px 24px 16px }
   .results { padding:0 24px }
@@ -80,4 +78,33 @@ footer .row { gap:16px; flex-wrap:wrap }
   .results-head { font-size:12px }
   .results-head button { padding:0 6px }
   .results-head .mode>span { margin:0 }
+}
+
+.impact { display:flex; align-items:baseline; flex-wrap:wrap; gap:0 16px; font-weight:500; color:var(--text); font-size:13px }
+.summary .impact { font-size:16px }
+.results-head .impact { color:var(--blue) }
+.volume { width:96px; height:3px; border-radius:3px; background:#ffffff12 }
+.volume i { display:block; height:100%; border-radius:inherit; background:#89c4ff98 }
+.group-head .estimate { min-width:80px; text-align:right }
+.group-head:disabled { cursor:default }
+.clean-grid small.suffix { display:block; text-align:left; white-space:normal; overflow-wrap:anywhere }
+.filter-inputs { flex-wrap:wrap }
+.filter-inputs[inert] { opacity:.55 }
+.filters [aria-pressed=true] { color:var(--blue) }
+.results footer b { min-width:7ch }
+.results footer .row { min-height:32px }
+.results,.software { min-height:320px }
+.results-head,.filters,.hint,footer { flex-shrink:0 }
+.compact .app-row,.compact .run-row,.compact .group-head { min-height:48px }
+.compact .clean-grid:not(.labels) { min-height:44px }
+.compact .name { padding-block:1px }
+@media(max-width:850px) {
+  .volume,.app-row>span:nth-child(4),.run-row .restriction,.clean-grid>span:nth-child(4) { display:none }
+  .app-row { grid-template-columns:40px 44px minmax(100px,1fr) 104px 135px 48px }
+  .app-row>button:last-child span { display:none }
+  .run-row { grid-template-columns:40px 44px minmax(100px,1fr) 134px 84px }
+  .clean-grid { margin-left:0; grid-template-columns:40px minmax(105px,1fr) 128px 88px 80px }
+  .results footer .primary { width:auto; flex:none }
+  .results,.software { min-height:440px; padding-inline:14px }
+  .results-head .impact { order:4; width:100% }
 }

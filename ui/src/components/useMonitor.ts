@@ -7,9 +7,10 @@ import { mergeSamples } from "./telemetry"
 // A late native read still owns the channel when the view is remounted.
 let inFlight = false
 let earliest = 0
-export function useMonitor() {
+export function useMonitor(covered:boolean) {
   const [paused,pause] = useState(false)
-  const [hidden,hide] = useState(document.hidden)
+  const [invisible,hide] = useState(document.hidden)
+  const hidden=invisible||covered
   const [manual,request] = useState(false)
   const [points,setPoints] = useState<TelemetryPoint[]>([])
   const [processes,setProcesses] = useState<ProcessItem[]>([])

@@ -2,8 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ChevronRight, File, Folder, RefreshCw } from "lucide-react"
 import type { DiskNode } from "../types/kleno"
+import { ipc,preview } from "../lib/ipc"
+import { can,errorHint } from "../components/policy"
+import { useSession } from "../components/Session"
 import { bytes } from "../components/review"
-import { Empty, Feedback, Path, Tabs, Waiting } from "../components/Controls"
+import { CopyButton, Empty, Feedback, Path, Tabs, Waiting } from "../components/Controls"
 import { CustomSelect } from "../components/CustomSelect"
 import { Treemap } from "../components/Treemap"
 import { diskIndex, diskLevel, fields, type Metric, type Tile } from "../components/diskModel"
@@ -20,6 +23,26 @@ export function DiskPage({ scan }: { scan:Scan<"disk"> }) {
 }
 
 function Explorer({ nodes,scan }: { nodes:DiskNode[],scan:Scan<"disk"> }) {
+  const {info}=useSession()
+  const [popup,pop]=useState<{node:DiskNode,x:number,y:number,from:HTMLElement}>()
+  const [error,fail]=useState("")
+  const menu=useRef<HTMLDivElement>(null)
+  function context(e:React.MouseEvent|React.KeyboardEvent,node:DiskNode) {
+    e.preventDefault()
+    const from=e.currentTarget as HTMLElement
+    const r=from.getBoundingClientRect()
+    const x="clientX" in e?e.clientX:r.right
+    const y="clientY" in e?e.clientY:r.top
+    fail("")
+    pop({node,x:Math.max(4,Math.min(x,innerWidth-268)),y:Math.max(4,Math.min(y,innerHeight-180)),from})
+  }
+  useEffect(()=>{
+    if(!popup)return
+    menu.current?.querySelector("button")?.focus({preventScroll:true})
+    function outside(e:PointerEvent){if(!menu.current?.contains(e.target as Node))pop(undefined)}
+    document.addEventListener("pointerdown",outside)
+    return ()=>document.removeEventListener("pointerdown",outside)
+  },[popup])
   const index = useMemo(() => diskIndex(nodes),[nodes])
   const [dir,setDir] = useState(index.initial)
   const [selected,select] = useState<DiskNode>()
@@ -69,6 +92,20 @@ function Explorer({ nodes,scan }: { nodes:DiskNode[],scan:Scan<"disk"> }) {
   }
   const crumbs = trail.length>3 ? trail.slice(0,-2) : []
   return <>
+    {popup && <div ref={menu} className="node-menu" style={{left:popup.x,top:popup.y}}
+      onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)&&e.relatedTarget)pop(undefined)}}
+      onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();pop(undefined);popup.from.focus({preventScroll:true})}}}>
+      <b className="ellipsis">{popup.node.name}</b>
+      {!!popup.node.path && <CopyButton value={popup.node.path} showLabel/>}
+      {popup.node.canReveal && !preview && !scan.stale && can(info,"revealInExplorer") &&
+        <button onClick={async()=>{
+          try {
+            await ipc.revealInExplorer({source:"disk",id:popup.node.id,generation:scan.data!.generation})
+            pop(undefined)
+          } catch(err){fail(errorHint(err))}
+        }}>在资源管理器中显示</button>}
+      {error && <span role="alert">{error}</span>}
+    </div>}
     <aside>
       <h2>{bytes(level.total)}</h2><small>{metric} · 直属 {level.ranked.length} 项</small>
       <Tabs options={["当前目录","最大文件"]} value={mode} change={modeTo}/>
@@ -83,7 +120,8 @@ function Explorer({ nodes,scan }: { nodes:DiskNode[],scan:Scan<"disk"> }) {
         {ranked.map(n => {
           const highlight = () => hover(level.tiles.find(t => t.node===n) ??
             {node:n,name:n.name,value:level.value(n),color:""})
-          return <button key={n.id} aria-pressed={selected===n} className={hovered?.node===n?"hot":""}
+          return <button key={n.id} onContextMenu={e=>context(e,n)}
+            onKeyDown={e=>{if(e.shiftKey&&e.key==="F10")context(e,n)}} aria-pressed={selected===n} className={hovered?.node===n?"hot":""}
             onFocus={highlight} onBlur={() => hover(undefined)} onPointerEnter={highlight} onPointerLeave={() => hover(undefined)}
             onClick={() => open(n,true)}>
             {n.isDirectory?<Folder/>:<File/>}
@@ -109,7 +147,7 @@ function Explorer({ nodes,scan }: { nodes:DiskNode[],scan:Scan<"disk"> }) {
       </div>
       <Feedback scan={scan} retry/>
       <div className="map-box">
-        {level.tiles.length?<Treemap tiles={level.tiles} active={current} hover={hover} open={t => open(t.node)}/>:
+        {level.tiles.length?<Treemap menu={(e,t)=>context(e,t.node!)} tiles={level.tiles} active={current} hover={hover} open={t => open(t.node)}/>:
           <Empty>{!nodes.length?"本次未返回目录节点":!level.ranked.length?"未返回直属项目":"无有效面积，请切换统计口径"}</Empty>}
       </div>
       <div className="row disk-foot">{path ? <><Path key={path} path={path} compact={!showPath}/>

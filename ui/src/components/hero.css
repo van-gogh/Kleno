@@ -23,8 +23,8 @@
 .stage.scanning { --gap:56px; gap:12px }
 .scanning h1,.checking h1 { font-size:22px; font-weight:600; color:white }
 .stop { margin-top:4px; height:36px; padding:0 20px }
-.dot { display:inline-block; width:7px; height:7px; background:#6abaff; border-radius:50%; animation:pulse 1.6s ease-in-out infinite }
-@keyframes pulse { 50% { opacity:.5; box-shadow:0 0 0 5px #6abaff12 } }
+.dot { display:inline-block; width:7px; height:7px; background:#6abaff; border-radius:50%; animation:pulse .65s ease-in-out 2 }
+@keyframes pulse { 50% { opacity:.45 } }
 .stage.checking { --gap:22px; gap:6px }
 .checking .dot { margin-right:8px }
 .check-log { width:420px; height:152px; text-align:left; background:#ffffff0a; border-radius:14px;

@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { ChevronLeft } from "lucide-react"
 import { OpticalOrb } from "../components/OpticalOrb"
-import { Feedback, RefreshNote, Risk, useElapsed } from "../components/Controls"
+import { Dot, Feedback, RefreshNote, Risk, useElapsed } from "../components/Controls"
 import type { Scan } from "../components/useSnapshots"
 
 type Startup = Scan<"startup">
@@ -38,11 +38,12 @@ function LogDisclosure({ scan }: { scan:Startup }) {
 }
 
 export function OptimizePage({ scan,viewing,setViewing,go }: {
-  scan:Startup, viewing:boolean, setViewing:(b:boolean)=>void, go:(p:"软件"|"清理")=>void
+  scan:Startup, viewing:boolean, setViewing:(b:boolean)=>void, go:(p:"软件"|"清理",ids?:string[])=>void
 }) {
   const busy = scan.status==="busy" && scan.owner==="optimize"
   const { time,slow } = useElapsed(busy?scan.start:0)
   const list = scan.data?.suggestions
+  const targets=new Set(scan.stale?[]:scan.data?.items.map(i=>i.id))
   const own = scan.owner==="optimize" && scan.status==="done"
   const summary = own && list
   const hasAdvice = !!list?.length
@@ -61,7 +62,10 @@ export function OptimizePage({ scan,viewing,setViewing,go }: {
           own?"来自维护检查":"来自软件启动项"} · {scan.received}</small></div>
       <div className="scroll">{list?.map((s,i) => <article key={i}>
         <h3>{s.title}　<Risk risk={s.risk}/></h3><p>{s.description}</p>
-        <small>依据　{s.evidence.join(" · ") || "未提供"}</small></article>)}
+        <small>依据　{s.evidence.join(" · ") || "未提供"}</small>
+        {s.targetIds?.some(id=>targets.has(id)) && <button className="link"
+          onClick={()=>go("软件",s.targetIds.filter(id=>targets.has(id)))}>查看对应启动项</button>}
+      </article>)}
         {!list?.length && <p>本次未返回建议</p>}
         {show && own && <LogDisclosure scan={scan}/>}
       </div>
@@ -72,7 +76,7 @@ export function OptimizePage({ scan,viewing,setViewing,go }: {
       <OpticalOrb tone="titanium" busy={busy}/>
       {busy ? <div className="stage checking">
         <h1 tabIndex={-1}>正在检查建议</h1>
-        <small><i className="dot"/>{slow?"读取较慢 · ":""}已等待 {time} <RefreshNote scan={scan}/></small>
+        <small><Dot/>{slow?"读取较慢 · ":""}已等待 {time} <RefreshNote scan={scan}/></small>
         <CheckLog scan={scan}/>
         <button className="soft stop" onClick={scan.stop}>停止等待</button>
       </div> : <div className={"stage"+(summary?" summary":"")+(showLog?" with-log":"")}>

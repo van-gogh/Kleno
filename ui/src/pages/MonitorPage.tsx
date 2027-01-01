@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, Fragment, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Cpu, HardDrive, MemoryStick, Pause, Play, RefreshCw, Activity, Layers,
   type LucideIcon } from "lucide-react"
 import type { ProcessItem } from "../types/kleno"
-import { Empty, Filter, Path } from "../components/Controls"
+import { Capacity, Empty, Filter, Path } from "../components/Controls"
 import { CustomSelect } from "../components/CustomSelect"
 import { OpticalOrb } from "../components/OpticalOrb"
 import { bytes,matches } from "../components/review"
@@ -25,25 +25,43 @@ function Card({ label,value,icon:Icon,children,color="#efd294" }: {
     <strong>{number} <small>{unit}</small></strong>{children}
   </article>
 }
-const identity = (p:ProcessItem) => p.pid+"-"+p.name
+const identity = (p:ProcessItem) => JSON.stringify([p.pid,p.name,p.executablePath])
 const percent = (n:number) => Number.isFinite(n)?n.toFixed(1)+"%":"—"
 const width = (n:number) => ({width:Math.min(100,Math.max(0,n))+"%"})
 
-export default function MonitorPage() {
-  const { points,processes,busy,old,empty,failures,paused,halted,toggle,refresh }=useMonitor()
+export default function MonitorPage({covered,sample}:{covered:boolean,sample:(ms:number)=>void}) {
+  const { points,processes,busy,old,empty,failures,paused,halted,toggle,refresh }=useMonitor(covered)
   const [query,search]=useState("")
   const [sort,order]=useState("CPU 降序")
   const [id,choose]=useState("")
-  const picked=processes.find(p => identity(p)===id)
+  const [unverified,remember]=useState<ProcessItem>()
+  const picked=processes.find(p => identity(p)===id && (p.executablePath || unverified===p))
   useEffect(() => { if (!picked) choose("") },[picked])
   const p=points.at(-1)
+  useEffect(()=>{if(p)sample(p.timestampMs)},[p,sample])
   const ready=points.length>1 && !empty
   const state=halted?"采样已停止":paused?"已暂停":failures?"读取失败":old?"数据已旧":
     empty?"未返回样本":p?"已收到":"等待采样"
   const pending=p && !paused && !halted && !failures && !empty && !old?"采样中":"—"
   const field=sort==="CPU 降序"?"cpuPercent":"memoryBytes"
-  const rows=processes.filter(a => matches(query,a.name,String(a.pid))).sort((a,b) => b[field]-a[field])
-  return <section className="monitor">
+  const sorted=processes.filter(a => matches(query,a.name,String(a.pid))).sort((a,b) => b[field]-a[field])
+  const [pointer,hold]=useState<ProcessItem[]>()
+  const [keyboard,focus]=useState<ProcessItem[]>()
+  const frozen=keyboard??pointer
+  useEffect(()=>{
+    if(!pointer)return
+    const release=()=>hold(undefined)
+    window.addEventListener("pointerup",release)
+    window.addEventListener("pointercancel",release)
+    window.addEventListener("blur",release)
+    return ()=>{
+      window.removeEventListener("pointerup",release)
+      window.removeEventListener("pointercancel",release)
+      window.removeEventListener("blur",release)
+    }
+  },[pointer])
+  const rows=frozen??sorted
+  return <section className="monitor-page" aria-label="系统状态与进程" tabIndex={0}>
     <div className="metrics">
       <Card label="采样状态" icon={Activity} value={state}>
         <OpticalOrb tone="gold"/><small>{p?"最近 "+new Date(p.timestampMs).toLocaleTimeString():"等待时间戳"}</small>
@@ -66,22 +84,34 @@ export default function MonitorPage() {
     <div className="row process-tools">
       <h3>进程</h3><Filter value={query} change={search} placeholder="搜索进程或 PID"/>
       <span className="push" role="status">{halted?"连续三次失败，请手动重试":failures?"读取失败，正在重试":old && !paused?"数据已旧":""}</span>
+      {frozen && <button onPointerDown={e=>e.preventDefault()} onClick={()=>{focus(undefined);hold(undefined)}}>恢复排序</button>}
       <CustomSelect label="排序" options={["CPU 降序","内存降序"]} value={sort} onChange={order}/>
       {!halted && <button onClick={toggle}>{paused?<Play/>:<Pause/>}{paused?"恢复采样":"暂停采样"}</button>}
       <button aria-label={halted?"重试":"刷新"} disabled={busy} onClick={refresh}><RefreshCw/>{halted && "重试"}</button>
     </div>
-    <div className="scroll processes">
+    <div className="processes" onPointerDown={e=>{if(e.button===0)hold(rows)}}
+      onFocus={e=>{if(e.target.matches(":focus-visible"))focus(rows)}}
+      onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))focus(undefined)}}>
       <table><thead><tr><th>名称</th><th>PID</th><th>CPU</th><th>内存</th></tr></thead>
-        <tbody>{rows.map(a => <tr key={identity(a)} aria-selected={a===picked} onClick={() => choose(identity(a))}>
-          <td><button onClick={() => choose(identity(a))}><span className="ellipsis">{a.name}</span></button></td>
-          <td>{a.pid}</td><td><div className="usage"><div className="bar"><i style={width(a.cpuPercent)}/></div>
-            {percent(a.cpuPercent)}</div></td><td>{bytes(a.memoryBytes)}</td>
-        </tr>)}</tbody>
+        <tbody>{rows.map(row=>{
+          const key=identity(row)
+          const a=frozen?processes.find(p=>p===row || p.executablePath && identity(p)===key):row
+          const open=!!a && a===picked
+          return <Fragment key={key}>
+            <tr aria-selected={open} onClick={()=>{if(a){choose(open?"":key);remember(a.executablePath?undefined:a)}}}>
+              <td><button aria-expanded={open} aria-disabled={!a}><span className="ellipsis">{row.name}</span></button></td>
+              <td>{row.pid}</td>
+              {a?<><td><div className="usage"><div className="bar"><i style={width(a.cpuPercent)}/></div>
+                {percent(a.cpuPercent)}</div></td><td><Capacity value={a.memoryBytes}/></td></>:
+                <td colSpan={2}>本次未返回</td>}
+            </tr>
+            {open && <tr><td colSpan={4} className="process-path"><Path path={a.executablePath??""}/></td></tr>}
+          </Fragment>
+        })}</tbody>
       </table>
       {!rows.length && (processes.length?<Empty reset={() => search("")}/>:
         <Empty>{busy && !p && !empty?"等待采样":"未返回进程样本"}</Empty>)}
     </div>
-    <div className="process-path">{picked?<Path key={id} path={picked.executablePath??""}/>:
-      <small>选择进程查看路径 · 仅显示采样报告值</small>}</div>
+
   </section>
 }

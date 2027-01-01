@@ -3,14 +3,15 @@ dialog { width:min(720px,100vw - 80px); height:min(560px,100dvh - 80px);
   color:var(--text); border:1px solid var(--line); border-radius:22px; background:#1c202b;
   padding:12px 24px 22px; box-shadow:0 30px 100px #0007; animation:enter .21s var(--ease) }
 dialog[open] { display:flex; flex-direction:column; gap:12px }
-dialog::backdrop { background:#0000006b }
+dialog::backdrop { background:rgba(0,0,0,.34) }
 dialog.drawer { margin:0 0 0 auto; width:480px; height:100dvh; max-height:none; padding-bottom:8px;
-  border-radius:0; animation:slide .21s var(--ease) }
+  border:0; border-radius:0; animation:slide .19s var(--ease) }
 dialog.about { width:380px; height:fit-content; padding-bottom:28px }
 dialog.about p { color:#d9dce3 }
-dialog.closing { animation:fade .16s reverse both }
-dialog.drawer.closing { animation:slide .16s reverse both }
-@keyframes slide { from { transform:translateX(100%) } }
+dialog.drawer::before { content:""; position:absolute; inset:0 auto 0 0; width:1px; background:linear-gradient(#ffffff29,#ffffff0d) }
+dialog.closing,dialog.drawer.closing { animation:leave .13s both }
+@keyframes slide { from { transform:translateX(20px); opacity:0 } }
+@keyframes leave { to { transform:translateX(14px); opacity:0 } }
 .panel-head { min-height:56px }
 .panel-foot { min-height:72px; border-top:1px solid var(--line) }
 dialog .scroll { padding:6px; margin:0 -6px; overflow-wrap:anywhere }
@@ -21,7 +22,24 @@ dialog section { margin:12px 0 20px }
 .notices:has([role="alert"]) { width:min(440px,100vw - 80px); height:fit-content; padding-bottom:28px }
 .notices [role="alert"] { justify-content:space-between; padding-top:6px }
 .notices pre { white-space:pre-wrap; color:#d9dae0; background:#0002; padding:14px 14px 20px; border-radius:12px;
-  scrollbar-gutter:stable; scrollbar-color:#ffffff63 transparent }
+  scrollbar-gutter:stable }
 .recovery-empty { display:grid; place-items:center }
 .recovery-empty .empty { margin:0 }
 @media(max-width:1100px) { dialog.drawer { width:440px } }
+
+.panel-head h2 { overflow-wrap:anywhere }
+.panel-foot { flex-wrap:wrap; padding-block:8px }
+.panel-foot button.primary { width:auto; padding:0 20px; height:40px; white-space:normal }
+.drawer .impact { gap:4px; flex-direction:column; align-items:flex-start }
+.drawer .entry .row { flex-wrap:wrap }
+.drawer .entry .path { margin-block:4px }
+.drawer summary { justify-content:flex-start; white-space:normal; text-align:left }
+.drawer progress { width:100%; accent-color:#8dc5fd; height:8px }
+.drawer .entry .soft,.drawer .soft { padding-inline:14px }
+.drawer .scroll section:first-child { margin-top:0 }
+.drawer .danger { color:#ffb3ae }
+@media(forced-colors:active) { dialog.drawer::before { display:none } }
+
+.receipt-counts { flex-wrap:wrap }
+.drawer .scroll { overflow-anchor:none }
+.panel-foot .primary { max-width:100%; min-height:40px; height:auto; padding-block:6px }

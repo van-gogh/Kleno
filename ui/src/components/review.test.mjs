@@ -17,11 +17,11 @@ test("blocked items cannot re-enter through another module or a stale selection"
   }
 })
 
-test("WSL protection covers leftovers, and non-Run startup entries are view-only", () => {
+test("WSL protection covers leftovers, and unsupported startup entries are view-only", () => {
   const { apps, leftovers } = uninstallExample()
   const app = application(apps.find(a => a.wsl !== "none"))
   const leftover = candidate(leftovers[0].candidate, app.reason)
   assert.equal(eligible([app, leftover]).size, 0)
   const { items } = startupExample()
-  assert.deepEqual([...eligible(items.map(startup)).keys()], ["start0", "start1"])
+  assert.deepEqual([...eligible(items.map(startup)).keys()], ["start0"])
 })

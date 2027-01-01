@@ -38,3 +38,11 @@
   .disk { grid-template-columns:192px minmax(0,1fr); padding:4px 20px 16px; column-gap:16px }
 }
 @media(max-width:1039px) { .disk { grid-template-columns:180px minmax(0,1fr) } }
+
+.map-box { position:relative }
+.map-focus { position:absolute; pointer-events:none; border:2px solid; border-radius:6px; box-shadow:0 0 0 1px #fff,inset 0 0 0 1px #000 }
+.node-menu { position:fixed; z-index:20; background:var(--surface,#28221ef5); border-radius:14px;
+  width:min(260px,95vw); padding:10px; max-height:174px; overflow:auto; border:1px solid var(--line) }
+.node-menu b { display:block; padding:0 8px 8px }
+.node-menu button { justify-content:flex-start; width:100%; border-radius:8px }
+@media(forced-colors:active) { .map-focus { border-color:Highlight!important; outline:1px solid Canvas } }
