@@ -10,6 +10,23 @@ use std::{
     path::{Path, PathBuf},
 };
 use windows::Win32::Storage::FileSystem::*;
+// Preserve test failures (including assertions) while reporting only fixed stages and codes.
+pub(crate) fn diagnose(test: fn(&mut &'static str) -> Result<()>) -> Result<()> {
+    let mut stage = "sandbox";
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&mut stage)));
+    let code = match &result {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(Error::Windows(w))) => w.code().0 as u32,
+        Ok(Err(Error::Io(i))) => i
+            .raw_os_error()
+            .map_or(0x80004005, |c| 0x80070000 | (c as u32 & 65535)),
+        Ok(Err(_)) => 0x80004005, // E_FAIL, not a Windows permission error.
+        Err(_) => 0x8000FFFF,     // E_UNEXPECTED
+    };
+    eprintln!("stage={stage} HRESULT=0x{code:08X}");
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 pub(crate) fn sandbox() -> Result<PathBuf> {
     let root = require_guest();
     let path = Path::new(text(&root)?.strip_prefix(r"\\?\").ok_or(Error::Denied)?).join("private");
@@ -163,12 +180,18 @@ fn guest_quarantine_lifecycle() -> Result<()> {
 #[test]
 #[ignore = "disposable standard-user guest only"]
 fn guest_settings_and_audit() -> Result<()> {
+    diagnose(settings_case)
+}
+fn settings_case(stage: &mut &'static str) -> Result<()> {
     let dir = sandbox()?.join("Kleno");
+    *stage = "profile";
     let profile = Profile::at(dir.clone(), true)?;
     let p = permit(ActionKind::SettingsSave)?;
     let (mut s, mut stores) = profile.load().unwrap();
     stores["revision"] = serde_json::json!(2);
+    *stage = "stores";
     profile.save_stores(&p, &stores)?;
+    *stage = "audit";
     for n in 0..3 {
         profile.log(
             &p,
@@ -190,6 +213,7 @@ fn guest_settings_and_audit() -> Result<()> {
     })?;
     assert_eq!(page.entries.len(), 2);
     assert!(page.entries.iter().all(|r| r.reason_code.is_none()));
+    *stage = "settings";
     s.protection.paths.push(ProtectedPathRecord {
         id: CandidateId(random()?),
         kind: ProtectedPathKind::Directory,
@@ -201,6 +225,7 @@ fn guest_settings_and_audit() -> Result<()> {
     s.general.read_only = true;
     profile.save(&p, &s)?;
     assert_eq!(profile.load().unwrap().0, s);
+    *stage = "preferences";
     assert!(
         profile
             .exit_next_start(WriteMode::ReadOnlyCli, 2, || true)
@@ -208,6 +233,7 @@ fn guest_settings_and_audit() -> Result<()> {
     );
     profile.exit_next_start(WriteMode::ReadOnlyPreference, 2, || true)?;
     assert!(!profile.load().unwrap().0.general.read_only);
+    *stage = "corrupt";
     fs::write(dir.join("settings.json"), b"{")?;
     assert_eq!(profile.load().unwrap_err(), CorruptionState::Corrupt);
     assert!(profile.save(&p, &s).is_err());

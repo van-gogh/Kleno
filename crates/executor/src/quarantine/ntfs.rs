@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+mod acl;
+pub(crate) use acl::{private, private_source};
 #[cfg(test)]
 mod guest;
 use std::{
@@ -8,11 +10,7 @@ use std::{
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::Path,
 };
-use windows::Win32::{
-    Foundation::{BOOL, HANDLE},
-    Security::*,
-    Storage::FileSystem::*,
-};
+use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
 
 pub(crate) fn handle(f: &File) -> HANDLE {
     HANDLE(f.as_raw_handle())
@@ -60,60 +58,6 @@ pub(crate) fn snapshot(f: &File) -> Result<Snapshot> {
             != 0,
         reparse: info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0,
     })
-}
-
-// Accept only a pre-provisioned, owner-only private directory with inheritable access.
-pub(crate) fn private(f: &File) -> Result<()> {
-    let (sid, _) = crate::elevated_gate::account()?;
-    let mut buf = [0usize; 1024];
-    let sd = PSECURITY_DESCRIPTOR(buf.as_mut_ptr().cast());
-    let mut len = 0;
-    let mut owner = PSID::default();
-    let mut present = BOOL::default();
-    let mut defaulted = BOOL::default();
-    let mut acl = std::ptr::null_mut();
-    let mut ace = std::ptr::null_mut();
-    // SAFETY: kernel supplies a validated descriptor in aligned live storage;
-    // its owner, ACL and single standard ACE remain borrowed until comparisons finish.
-    unsafe {
-        GetKernelObjectSecurity(
-            handle(f),
-            (OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION).0,
-            sd,
-            std::mem::size_of_val(&buf) as _,
-            &mut len,
-        )?;
-        GetSecurityDescriptorOwner(sd, &mut owner, &mut defaulted)?;
-        if owner.0.is_null() {
-            return Err(Error::Denied);
-        }
-        EqualSid(owner, PSID(sid.as_ptr().cast_mut().cast()))?;
-        GetSecurityDescriptorDacl(sd, &mut present, &mut acl, &mut defaulted)?;
-        if !present.as_bool() || acl.is_null() || (*acl).AceCount != 1 {
-            return Err(Error::Denied);
-        }
-        GetAce(acl, 0, &mut ace)?;
-        let header = &*ace.cast::<ACE_HEADER>();
-        if (header.AceSize as usize) < size_of::<ACCESS_ALLOWED_ACE>()
-            || header.AceType != 0
-            || (if f.metadata()?.is_dir() {
-                let mut control = 0;
-                let mut rev = 0;
-                GetSecurityDescriptorControl(sd, &mut control, &mut rev)?;
-                control & 0x1000 == 0 || header.AceFlags != 3
-            } else {
-                !matches!(header.AceFlags, 0 | 16)
-            })
-        {
-            return Err(Error::Denied);
-        }
-        let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
-        if (*allowed).Mask != FILE_ALL_ACCESS.0 {
-            return Err(Error::Denied);
-        }
-        EqualSid(owner, PSID((&raw mut (*allowed).SidStart).cast()))?;
-    }
-    Ok(())
 }
 
 pub(crate) fn open(path: &str, dir: bool, vault: bool) -> Result<File> {
@@ -215,7 +159,7 @@ impl Pinned {
         if current.identity != t.expected || current.links != 1 {
             return Err(Error::Conflict);
         }
-        private(&file)?;
+        private_source(&file)?;
         let mut fsname = [0; 16];
         // SAFETY: file remains pinned while the API fills the local name buffer.
         unsafe {

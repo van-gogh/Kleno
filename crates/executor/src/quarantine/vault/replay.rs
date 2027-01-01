@@ -7,7 +7,7 @@ fn identity(path: &str) -> Result<Option<Identity>> {
             if s.links != 1 {
                 return Err(Error::Conflict);
             }
-            private(&f)?;
+            private_source(&f)?;
             Ok(Some(s.identity))
         }
         Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

@@ -21,9 +21,18 @@ pub(crate) fn text(p: &Path) -> Result<&str> {
     p.to_str().ok_or(Error::Denied)
 }
 pub(crate) fn known(id: &GUID) -> Result<PathBuf> {
+    known_with_flags(id, KF_FLAG_DEFAULT)
+}
+
+#[cfg(test)]
+pub(crate) fn guest_startup_dir() -> Result<PathBuf> {
+    known_with_flags(&FOLDERID_Startup, KF_FLAG_CREATE)
+}
+
+fn known_with_flags(id: &GUID, flags: KNOWN_FOLDER_FLAG) -> Result<PathBuf> {
     // SAFETY: Known Folder allocates a terminated string owned until CoTaskMemFree.
     unsafe {
-        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
+        let p = SHGetKnownFolderPath(id, flags, None)?;
         let s = p.to_string();
         CoTaskMemFree(Some(p.0.cast()));
         Ok(s.map_err(|_| Error::Denied)?.into())
