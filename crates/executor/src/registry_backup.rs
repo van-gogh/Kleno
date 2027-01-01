@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::fs::File;
 
 #[cfg(all(windows, feature = "full-write"))]
-mod native;
+pub(crate) mod native;
 
 pub const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 pub struct Target {
@@ -20,7 +20,7 @@ impl Target {
             return Err(Error::Denied);
         }
         match self.name.as_str() {
-            "ShowTaskViewButton" => Ok(false),
+            "ShowTaskViewButton" => Ok(true),
             "Start_TrackDocs" => Ok(true),
             _ => Err(Error::Denied),
         }
@@ -30,7 +30,8 @@ impl Target {
             return Err(Error::Denied);
         }
         self.private()?;
-        Ok(())
+        // Legacy guest coverage uses the fixed-key engine directly. No reviewed action for Advanced.
+        Err(Error::Denied)
     }
 }
 
@@ -92,14 +93,6 @@ mod engine {
     "before":state(before),"after":state(after)})
     }
 
-    fn export(key: &str, t: &Target, raw: Raw) -> Vec<u8> {
-        let value = raw
-            .map(|bytes| format!("dword:{:08x}", u32::from_le_bytes(bytes)))
-            .unwrap_or_else(|| "-".into());
-        format!("\u{feff}Windows Registry Editor Version 5.00\r\n\r\n; Restore only as SID (binary hex) {:02x?}, use reg import with /reg:{}\r\n[HKEY_CURRENT_USER\\{key}]\r\n\"{}\"={value}\r\n",t.sid,t.view,t.name)
-        .encode_utf16().flat_map(u16::to_le_bytes).collect()
-    }
-
     fn compare_write(db: &mut impl Store, expected: Raw, value: Raw) -> Result<()> {
         if db.read()? != expected {
             return Err(Error::Conflict);
@@ -117,15 +110,13 @@ mod engine {
         value: Option<bool>,
         persist: impl FnOnce(&[u8], Option<Vec<u8>>) -> Result<()>,
     ) -> Result<()> {
-        let private = t.private()?;
+        t.private()?;
         let before = db.read()?;
         let after = value.map(|v| u32::from(v).to_le_bytes());
         let data = serde_json::to_vec(&record(db.key(), t, before, after))?;
-        if private {
+        {
             let sealed = db.crypt(&data, true)?;
             persist(&serde_json::to_vec(&json!({"dpapi":sealed}))?, None)?;
-        } else {
-            persist(&data, Some(export(db.key(), t, before)))?;
         }
         compare_write(db, before, after)
     }

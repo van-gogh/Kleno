@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::{Error, Request, Result};
-use kleno_domain::Reversibility;
+use crate::{Error, Result};
+
 use serde_json::{Value, json};
 
 #[cfg(all(windows, feature = "full-write"))]
-mod ntfs;
+pub(crate) mod ntfs;
+#[cfg(all(windows, feature = "full-write"))]
+mod vault;
+#[cfg(all(windows, feature = "full-write"))]
+pub use vault::*;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +26,7 @@ pub enum Action {
     Purge,
 }
 pub struct Ticket {
+    pub entry: u128,
     pub original: String,
     pub parent_id: [u8; 16],
     pub vault: String,
@@ -30,11 +35,7 @@ pub struct Ticket {
 }
 impl Ticket {
     fn isolated(&self) -> String {
-        format!(
-            r"{}\{:032x}.isolated",
-            self.vault,
-            u128::from_le_bytes(self.expected.id)
-        )
+        format!(r"{}\{:032x}.isolated", self.vault, self.entry)
     }
     pub fn paths(&self, action: Action) -> (String, Option<String>) {
         match action {
@@ -45,43 +46,9 @@ impl Ticket {
     }
     fn record(&self, action: Action, phase: &str) -> Value {
         let f = &self.expected;
-        json!({"phase":phase,"action":format!("{action:?}"),"original":self.original,"vault":self.vault,
+        json!({"entry":format!("{:032x}",self.entry),"phase":phase,"action":format!("{action:?}"),"original":self.original,"vault":self.vault,
             "parentId":self.parent_id,"vaultId":self.vault_id,"volume":f.volume,"id":f.id,"bytes":f.bytes,"modified":f.modified})
     }
-}
-
-pub fn execute(
-    req: &Request,
-    ticket: &Ticket,
-    action: Action,
-    second_confirmation: Option<&Identity>,
-) -> Result<()> {
-    if req.check(Reversibility::Quarantine)? != ticket.original {
-        return Err(Error::Conflict);
-    }
-    #[cfg(all(windows, feature = "full-write"))]
-    {
-        if crate::elevated_gate::account()?.1 {
-            return Err(Error::Denied);
-        }
-        pinned(ticket, action, second_confirmation)
-    }
-    #[cfg(not(all(windows, feature = "full-write")))]
-    {
-        let _ = (action, second_confirmation);
-        Err(Error::ReadOnlyHostBlocked)
-    }
-}
-
-#[cfg(all(windows, feature = "full-write"))]
-pub(crate) fn pinned(
-    ticket: &Ticket,
-    action: Action,
-    confirmation: Option<&Identity>,
-) -> Result<()> {
-    gate_before_open(action, ticket, confirmation)?;
-    let mut fs = ntfs::Pinned::new(ticket, action)?;
-    apply(&mut fs, ticket, action, confirmation)
 }
 
 #[cfg(any(test, all(windows, feature = "full-write")))]
@@ -148,12 +115,12 @@ pub fn reconcile(
 }
 
 #[cfg(any(test, all(windows, feature = "full-write")))]
-struct Snapshot {
-    identity: Identity,
-    path: String,
-    links: u32,
-    cloud: bool,
-    reparse: bool,
+pub(crate) struct Snapshot {
+    pub(crate) identity: Identity,
+    pub(crate) path: String,
+    pub(crate) links: u32,
+    pub(crate) cloud: bool,
+    pub(crate) reparse: bool,
 }
 #[cfg(any(test, all(windows, feature = "full-write")))]
 trait Anchored {
@@ -188,6 +155,12 @@ fn apply(
     fs.flush_record(t.record(a, "intent"))?;
     check(fs)?;
     fs.change(to.as_deref())?;
+    if let Some(dest) = to {
+        let after = fs.inspect()?;
+        if after.path != dest || after.identity != t.expected {
+            return Err(Error::Conflict);
+        }
+    }
     fs.flush_record(t.record(a, "applied"))
 }
 
@@ -202,4 +175,41 @@ fn check_ancestor(s: &Snapshot, path: &str, volume: u64, expected: Option<[u8; 1
         return Err(Error::Conflict);
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Cleanup,
+    StartupHold,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Committed,
+    Restored,
+    Pending,
+    Conflict,
+    Unverified,
+}
+
+pub fn within_quota(used: u64, additional: u64, limit: u64) -> bool {
+    limit > 0 && used.checked_add(additional).is_some_and(|sum| sum <= limit)
+}
+pub fn purgeable(kind: Kind, state: State) -> bool {
+    kind == Kind::Cleanup && state == State::Committed
+}
+#[test]
+fn frozen_purge_scope() {
+    use kleno_domain::*;
+    let ids = vec![CandidateId("a".into())];
+    assert!(
+        !within_quota(u64::MAX, 1, u64::MAX) && !within_quota(8, 3, 10) && within_quota(8, 2, 10)
+    );
+    assert!(
+        !purgeable(Kind::StartupHold, State::Committed)
+            && !purgeable(Kind::Cleanup, State::Pending)
+    );
+    assert!(PurgePlan::issue(ScanGeneration(1), PlanVersion(1), ids.clone(), |_| false).is_err());
+    let plan =
+        PurgePlan::issue(ScanGeneration(1), PlanVersion(1), ids.clone(), |f| f == ids).unwrap();
+    assert!(!plan.ids().contains(&CandidateId("new".into())));
 }

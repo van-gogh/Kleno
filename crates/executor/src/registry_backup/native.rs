@@ -68,42 +68,45 @@ impl Store for Native<'_> {
         Ok(())
     }
     fn crypt(&self, input: &[u8], seal: bool) -> Result<Vec<u8>> {
-        let blob = CRYPT_INTEGER_BLOB {
-            cbData: input.len().try_into().map_err(|_| Error::Denied)?,
-            pbData: input.as_ptr().cast_mut(),
-        };
-        let mut out = CRYPT_INTEGER_BLOB::default();
-        // SAFETY: borrowed input is read only, DPAPI allocates output synchronously.
-        // Copy before freeing its LocalAlloc buffer, never persist plaintext alongside it.
-        unsafe {
-            if seal {
-                CryptProtectData(
-                    &blob,
-                    PCWSTR::null(),
-                    None,
-                    None,
-                    None,
-                    CRYPTPROTECT_UI_FORBIDDEN,
-                    &mut out,
-                )?
-            } else {
-                CryptUnprotectData(
-                    &blob,
-                    None,
-                    None,
-                    None,
-                    None,
-                    CRYPTPROTECT_UI_FORBIDDEN,
-                    &mut out,
-                )?
-            }
-            if out.pbData.is_null() {
-                return Err(Error::Denied);
-            }
-            let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-            let _ = LocalFree(HLOCAL(out.pbData.cast()));
-            Ok(bytes)
+        crypt(input, seal)
+    }
+}
+pub(crate) fn crypt(input: &[u8], seal: bool) -> Result<Vec<u8>> {
+    let blob = CRYPT_INTEGER_BLOB {
+        cbData: input.len().try_into().map_err(|_| Error::Denied)?,
+        pbData: input.as_ptr().cast_mut(),
+    };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: borrowed input is read only, DPAPI allocates output synchronously.
+    // Copy before freeing its LocalAlloc buffer, never persist plaintext alongside it.
+    unsafe {
+        if seal {
+            CryptProtectData(
+                &blob,
+                PCWSTR::null(),
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )?
+        } else {
+            CryptUnprotectData(
+                &blob,
+                None,
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )?
         }
+        if out.pbData.is_null() {
+            return Err(Error::Denied);
+        }
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = LocalFree(HLOCAL(out.pbData.cast()));
+        Ok(bytes)
     }
 }
 
@@ -127,7 +130,7 @@ fn guest_registry() -> Result<()> {
     let old = Some(0x12345678u32.to_le_bytes());
     db.write(old)?;
     change(&mut db, &target, Some(true), |data, _| {
-        assert_eq!(serde_json::from_slice::<Value>(data)?["key"], path);
+        assert!(serde_json::from_slice::<Value>(data)?["dpapi"].is_array());
         persist(&mut File::create_new(&backup)?, data)
     })?;
     let data = std::fs::read(backup)?;

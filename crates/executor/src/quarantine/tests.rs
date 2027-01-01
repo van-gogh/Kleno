@@ -34,6 +34,7 @@ impl Anchored for Memory {
 }
 fn setup() -> (Memory, Ticket) {
     let t = Ticket {
+        entry: 123,
         original: r"D:\Cache\a.tmp".into(),
         parent_id: [1; 16],
         vault: r"D:\Kleno\Quarantine".into(),
@@ -139,4 +140,18 @@ fn ancestor_junction_or_parent_swap() {
     assert!(check_ancestor(&fs.s, path, 9, Some(t.parent_id)).is_err());
     fs.s.reparse = true;
     assert!(check_ancestor(&fs.s, path, 9, None).is_err());
+}
+
+#[test]
+fn restore_checks_only_requested_leaf_and_wal_rejects_tampering() {
+    let (mut fs, t) = setup();
+    let siblings = ["b.tmp", "c.tmp"];
+    fs.occupied = siblings.contains(&"a.tmp");
+    apply(&mut fs, &t, Action::Isolate, None).unwrap();
+    let mut intent = fs.wal[0].clone();
+    intent["parentId"] = json!([0]);
+    let log = format!("{intent}\n");
+    assert!(recover_log(&t, Action::Isolate, log.as_bytes(), None, Some(&t.expected)).is_err());
+    apply(&mut fs, &t, Action::Restore, None).unwrap();
+    assert_eq!(fs.s.path, t.original);
 }

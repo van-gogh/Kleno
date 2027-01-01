@@ -1,69 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{Error, Result, gate};
-use kleno_domain::{ConfirmedPlan, ModuleKind, Reversibility};
-
-/// No command line payload, IPC, WebView or user-scoped work in this branch.
-pub fn authorize(plan: &ConfirmedPlan) -> Result<()> {
+pub fn authorize(_: &kleno_domain::ConfirmedPlan) -> Result<()> {
     gate()?;
-    if plan.items().is_empty()
-        || !plan.items().iter().all(|i| {
-            i.selected
-                && i.can_plan()
-                && i.requires_admin
-                && i.module == ModuleKind::Clean
-                && i.rule_version == "clean/v1/temp"
-                && i.reversibility == Reversibility::Quarantine
-        })
-    {
-        return Err(Error::Denied);
-    }
-    Ok(())
+    Err(Error::Denied)
 }
-
-pub fn native_machine(
-    req: &crate::Request,
-    expected_sid: &[u8],
-    ticket: &crate::quarantine::Ticket,
-) -> Result<()> {
-    authorize(req.plan)?;
-    #[cfg(all(windows, feature = "full-write"))]
-    {
-        let (sid, elevated) = account()?;
-        if !same_admin(expected_sid, &sid, elevated) {
-            return Err(Error::Denied);
-        }
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn GetWindowsDirectoryW(buf: *mut u16, len: u32) -> u32;
-        }
-        let mut buf = [0; 260];
-        // SAFETY: the synchronous API writes only within this live UTF-16 slice.
-        let n = unsafe { GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
-        if n == 0 || n >= buf.len() {
-            return Err(Error::Denied);
-        }
-        let root = format!("{}\\Temp\\", String::from_utf16_lossy(&buf[..n]));
-        let name = ticket.original.strip_prefix(&root).ok_or(Error::Denied)?;
-        if name.contains(['\\', '/', ':']) || !name.ends_with(".tmp") {
-            return Err(Error::Denied);
-        }
-        if req.check(Reversibility::Quarantine)? != ticket.original {
-            return Err(Error::Conflict);
-        }
-        crate::quarantine::pinned(ticket, crate::quarantine::Action::Isolate, None)
-    }
-    #[cfg(not(all(windows, feature = "full-write")))]
-    {
-        let _ = (expected_sid, ticket);
-        Err(Error::ReadOnlyHostBlocked)
-    }
+pub fn native_machine(_: &crate::Request, _: &[u8], _: &crate::quarantine::Ticket) -> Result<()> {
+    gate()?;
+    Err(Error::Denied)
 }
-
-#[cfg(any(test, all(windows, feature = "full-write")))]
-fn same_admin(expected: &[u8], actual: &[u8], admin: bool) -> bool {
-    admin && !expected.is_empty() && expected == actual
-}
-
 #[cfg(all(windows, feature = "full-write"))]
 pub(crate) fn account() -> Result<(Vec<u8>, bool)> {
     use std::mem::size_of_val;
@@ -92,20 +36,27 @@ pub(crate) fn account() -> Result<(Vec<u8>, bool)> {
             size_of_val(&data) as _,
             &mut len,
         )?;
+        let mut kind = TOKEN_ELEVATION_TYPE::default();
+        GetTokenInformation(
+            token,
+            TokenElevationType,
+            Some((&raw mut kind).cast()),
+            size_of_val(&kind) as _,
+            &mut len,
+        )?;
+        let mut admins = [0usize; 16];
+        let mut bytes = size_of_val(&admins) as u32;
+        let group = PSID(admins.as_mut_ptr().cast());
+        CreateWellKnownSid(WinBuiltinAdministratorsSid, None, group, &mut bytes)?;
+        let mut member = windows::Win32::Foundation::BOOL::default();
+        CheckTokenMembership(None, group, &mut member)?;
         let sid = (*data.as_ptr().cast::<TOKEN_USER>()).User.Sid;
         if !IsValidSid(sid).as_bool() {
             return Err(Error::Denied);
         }
         Ok((
             std::slice::from_raw_parts(sid.0.cast(), GetLengthSid(sid) as usize).to_vec(),
-            elevation.TokenIsElevated != 0,
+            elevation.TokenIsElevated != 0 || kind != TokenElevationTypeDefault || member.as_bool(),
         ))
     }
-}
-
-#[test]
-fn account_and_elevation_required() {
-    assert!(same_admin(&[1], &[1], true));
-    assert!(!same_admin(&[1], &[2], true));
-    assert!(!same_admin(&[1], &[1], false));
 }

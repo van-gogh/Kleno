@@ -14,11 +14,11 @@ use windows::Win32::{
     Storage::FileSystem::*,
 };
 
-fn handle(f: &File) -> HANDLE {
+pub(crate) fn handle(f: &File) -> HANDLE {
     HANDLE(f.as_raw_handle())
 }
 
-fn snapshot(f: &File) -> Result<Snapshot> {
+pub(crate) fn snapshot(f: &File) -> Result<Snapshot> {
     let h = handle(f);
     let mut id = FILE_ID_INFO::default();
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -63,7 +63,7 @@ fn snapshot(f: &File) -> Result<Snapshot> {
 }
 
 // Accept only a pre-provisioned, owner-only private directory with inheritable access.
-fn private(f: &File) -> Result<()> {
+pub(crate) fn private(f: &File) -> Result<()> {
     let (sid, _) = crate::elevated_gate::account()?;
     let mut buf = [0usize; 1024];
     let sd = PSECURITY_DESCRIPTOR(buf.as_mut_ptr().cast());
@@ -94,21 +94,34 @@ fn private(f: &File) -> Result<()> {
         }
         GetAce(acl, 0, &mut ace)?;
         let header = &*ace.cast::<ACE_HEADER>();
-        if header.AceType != 0 || header.AceFlags & 1 == 0 || header.AceFlags & 8 != 0 {
+        if (header.AceSize as usize) < size_of::<ACCESS_ALLOWED_ACE>()
+            || header.AceType != 0
+            || (if f.metadata()?.is_dir() {
+                let mut control = 0;
+                let mut rev = 0;
+                GetSecurityDescriptorControl(sd, &mut control, &mut rev)?;
+                control & 0x1000 == 0 || header.AceFlags != 3
+            } else {
+                !matches!(header.AceFlags, 0 | 16)
+            })
+        {
             return Err(Error::Denied);
         }
         let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
+        if (*allowed).Mask != FILE_ALL_ACCESS.0 {
+            return Err(Error::Denied);
+        }
         EqualSid(owner, PSID((&raw mut (*allowed).SidStart).cast()))?;
     }
     Ok(())
 }
 
-fn open(path: &str, dir: bool, vault: bool) -> Result<File> {
+pub(crate) fn open(path: &str, dir: bool, vault: bool) -> Result<File> {
     let access = FILE_READ_ATTRIBUTES.0
         | if dir {
             if vault { READ_CONTROL.0 } else { 0 }
         } else {
-            DELETE.0
+            DELETE.0 | READ_CONTROL.0
         };
     let file = OpenOptions::new()
         .access_mode(access)
@@ -128,6 +141,20 @@ pub(super) struct Pinned {
     wal: File,
 }
 impl Pinned {
+    pub(super) fn allocated(&self) -> Result<u64> {
+        let mut info = FILE_STANDARD_INFO::default();
+        // SAFETY: pinned handle, writable stack record matching FileStandardInfo.
+        unsafe {
+            GetFileInformationByHandleEx(
+                handle(&self.file),
+                FileStandardInfo,
+                (&raw mut info).cast(),
+                size_of::<FILE_STANDARD_INFO>() as _,
+            )?
+        }
+        info.AllocationSize.try_into().map_err(|_| Error::Denied)
+    }
+
     pub(super) fn new(t: &Ticket, a: Action) -> Result<Self> {
         let parent = Path::new(&t.original)
             .parent()
@@ -141,6 +168,9 @@ impl Pinned {
             (t.vault.as_str(), t.vault_id, true),
             (parent, t.parent_id, false),
         ] {
+            if a == Action::Purge && !vault {
+                continue;
+            }
             if dir.get(1..3) != Some(":\\")
                 || !dir.as_bytes()[0].is_ascii_alphabetic()
                 || dir[3..].split('\\').any(|p| {
@@ -185,9 +215,7 @@ impl Pinned {
         if current.identity != t.expected || current.links != 1 {
             return Err(Error::Conflict);
         }
-        if a == Action::Restore && std::fs::read_dir(parent)?.next().is_some() {
-            return Err(Error::Conflict);
-        }
+        private(&file)?;
         let mut fsname = [0; 16];
         // SAFETY: file remains pinned while the API fills the local name buffer.
         unsafe {
@@ -195,6 +223,12 @@ impl Pinned {
         }
         if !fsname.starts_with(&[78, 84, 70, 83, 0]) {
             return Err(Error::Denied);
+        }
+        if let Some(path) = t.paths(a).1 {
+            match std::fs::symlink_metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return Err(Error::Conflict),
+            }
         }
         let wal = OpenOptions::new()
             .write(true)
@@ -227,7 +261,8 @@ impl Anchored for Pinned {
         }
     }
     fn flush_record(&mut self, r: Value) -> Result<()> {
-        writeln!(self.wal, "{r}")?;
+        let sealed = crate::registry_backup::native::crypt(&serde_json::to_vec(&r)?, true)?;
+        writeln!(self.wal, "{}", json!(sealed))?;
         self.wal.sync_all()?;
         Ok(())
     }

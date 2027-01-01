@@ -4,7 +4,7 @@ use kleno_domain::{CandidateItem, Confirmation, ModuleKind, ProtectionDecision, 
 pub(crate) fn canonical(item: &CandidateItem) -> String {
     item.display_path.replace('/', "\\").to_lowercase()
 }
-fn hard(path: &str) -> bool {
+pub fn hard(path: &str) -> bool {
     if path.get(1..3) != Some(":\\") || !path.as_bytes()[0].is_ascii_alphabetic() {
         return true;
     }
@@ -12,7 +12,10 @@ fn hard(path: &str) -> bool {
     if matches!(
         rest,
         "windows" | "program files" | "program files (x86)" | "users" | "programdata"
-    ) || rest.starts_with("windows\\") && !rest.starts_with("windows\\temp\\")
+    ) || rest.starts_with("windows\\")
+        || rest.starts_with("programdata\\")
+        || rest.starts_with("program files\\")
+        || rest.starts_with("program files (x86)\\")
     {
         return true;
     }
@@ -22,7 +25,10 @@ fn hard(path: &str) -> bool {
             || p.contains([':', '\0', '*', '?', '~'])
             || matches!(
                 p,
-                "system32"
+                "wsl"
+                    | "wsl.exe"
+                    | "lxss"
+                    | "system32"
                     | "syswow64"
                     | "winsxs"
                     | "system volume information"
@@ -89,9 +95,10 @@ pub(crate) fn evaluate_for(
     use Reversibility::*;
     let path = canonical(item);
     let file = item.reversibility != RegistryBackup;
-    let reason = if file && hard(&path) {
+    let reason = if (file || item.rule_version == "startup/v1/link") && hard(&path) {
         Some("HardDeny")
     } else if !confirmation.map_or_else(|| item.can_plan(), |c| c.allows(item))
+        || item.requires_admin
         || item.size.is_cloud_placeholder
         || item.size.is_reparse_point
         || (item.reversibility == Quarantine && item.size.hard_link_count != 1)
@@ -103,7 +110,7 @@ pub(crate) fn evaluate_for(
         )
     } else {
         let explicit = match (item.module, item.reversibility, item.rule_version.as_str()) {
-            (Clean | Disk | Uninstall, Quarantine, rule) => match rule {
+            (Clean | Disk, Quarantine, rule) => match rule {
                 "clean/v1/temp" => path.ends_with(".tmp") || path.ends_with(".temp"),
                 "clean/v1/installer" => path.ends_with(".msi") || path.ends_with(".exe"),
                 "clean/v1/privacy" => path.ends_with(".lnk"),
@@ -120,6 +127,13 @@ pub(crate) fn evaluate_for(
                     Some("packages" | "browser-runtime")
                 ),
             },
+            (Uninstall, Quarantine, "uninstall/v1/residual-file") => {
+                item.risk == kleno_domain::RiskLevel::High
+            }
+            (Startup, RegistryBackup, "startup/v1/run" | "startup/v1/task") => true,
+            (Startup, Quarantine | RegistryBackup, "startup/v1/link") => {
+                path.ends_with(".lnk") && item.size.hard_link_count == 1
+            }
             (Uninstall, InteractiveUninstaller, "uninstall/v1") => true,
             (Startup, RegistryBackup, "registry/v1") => {
                 path == r"hkcu\software\microsoft\windows\currentversion\explorer\advanced"

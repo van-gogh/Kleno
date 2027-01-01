@@ -90,6 +90,25 @@ pub fn draft(
     )
 }
 
+pub fn preview_high(
+    generation: ScanGeneration,
+    version: PlanVersion,
+    catalog: &[CandidateItem],
+    id: &CandidateId,
+) -> Result<DraftPlan, &'static str> {
+    build(
+        generation,
+        version,
+        catalog,
+        std::slice::from_ref(id),
+        Confirmation::HighRisk {
+            generation,
+            version,
+            id,
+        },
+    )
+}
+
 fn build(
     generation: ScanGeneration,
     version: PlanVersion,
@@ -97,6 +116,9 @@ fn build(
     selected: &[CandidateId],
     confirmation: Confirmation<'_>,
 ) -> Result<DraftPlan, &'static str> {
+    if selected.is_empty() || selected.iter().collect::<HashSet<_>>().len() != selected.len() {
+        return Err("empty or duplicate selection");
+    }
     let mut index = HashMap::new();
     for item in catalog {
         if index.insert(&item.id, item).is_some() {
@@ -105,31 +127,26 @@ fn build(
     }
     let mut items = Vec::new();
     let mut seen = HashSet::new();
-    let mut installs = Vec::new();
-    let mut files = Vec::new();
+    let mut uninstall = false;
     for id in selected {
         let mut item = (*index.get(id).ok_or("unknown candidate")?).clone();
         if !evaluate_for(&item, Some(confirmation)).allowed {
             return Err("protected candidate");
         }
-        let key = canonical(&item);
+        let key = if item.module == ModuleKind::Startup {
+            item.id.0.clone()
+        } else {
+            canonical(&item)
+        };
         if !seen.insert((key.clone(), item.reversibility)) {
             continue;
         }
-        match item.reversibility {
-            Reversibility::InteractiveUninstaller => installs.push(key),
-            Reversibility::Quarantine => files.push(key),
-            _ => (),
-        }
+        uninstall |= item.reversibility == Reversibility::InteractiveUninstaller;
         item.selected = true;
         items.push(item);
     }
-    if installs.iter().any(|dir| {
-        files
-            .iter()
-            .any(|f| f == dir || f.strip_prefix(dir).is_some_and(|s| s.starts_with('\\')))
-    }) {
-        return Err("uninstall conflicts with cleanup");
+    if uninstall && items.len() != 1 {
+        return Err("uninstall must be separate");
     }
     Ok(DraftPlan {
         generation,
@@ -167,6 +184,7 @@ mod tests {
         };
         let catalog = std::slice::from_ref(&high);
         assert!(!evaluate(&high).allowed);
+        assert!(preview_high(generation, s.version(), catalog, &high.id).is_ok());
         assert!(draft(generation, s.version(), catalog, &s.ids).is_err());
         assert!(s.confirm(generation, false, s.version(), catalog).is_err());
         for change in [
@@ -202,6 +220,8 @@ mod tests {
             .confirm(generation, false, second(s.version()), catalog)
             .unwrap();
         assert_eq!(plan.items()[0].id, high.id);
+        assert!(plan.allows_item(&plan.items()[0]));
+        assert!(!plan.allows_item(&low));
         assert!(s.ids.is_empty());
     }
     #[test]

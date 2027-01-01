@@ -9,7 +9,7 @@ fn guest_ntfs() -> Result<()> {
     let root = Path::new(root.to_str().unwrap().strip_prefix(r"\\?\").unwrap());
     let source = root.join("source");
     let vault = root.join(r"Kleno\Quarantine");
-    fs::create_dir(&source)?;
+    crate::store::native::mkdir(&source)?;
     fs::create_dir_all(&vault)?;
     // A new ACL prevents inherited runner permissions from masking a failed private-vault check.
     let status = Command::new("pwsh")
@@ -37,6 +37,7 @@ fn guest_ntfs() -> Result<()> {
         Ok(snapshot(&open(p.to_str().unwrap(), dir, false)?)?.identity)
     };
     let mut ticket = Ticket {
+        entry: 123,
         original: original.to_str().unwrap().into(),
         parent_id: identity(&source, true)?.id,
         vault: vault.to_str().unwrap().into(),
@@ -47,7 +48,7 @@ fn guest_ntfs() -> Result<()> {
     let link = root.join("alias.tmp");
     fs::hard_link(&original, &link)?;
     assert!(matches!(
-        pinned(&ticket, Action::Isolate, None),
+        Pinned::new(&ticket, Action::Isolate),
         Err(Error::Conflict)
     ));
     assert_eq!(fs::read(&link)?, b"original");
@@ -60,7 +61,7 @@ fn guest_ntfs() -> Result<()> {
     assert!(status.success());
     ticket.original = root.join(r"junction\sample.tmp").to_str().unwrap().into();
     assert!(matches!(
-        pinned(&ticket, Action::Isolate, None),
+        Pinned::new(&ticket, Action::Isolate),
         Err(Error::Conflict)
     ));
     ticket.original = original.to_str().unwrap().into();
@@ -79,7 +80,7 @@ fn guest_ntfs() -> Result<()> {
     assert_eq!(replacement.modified, ticket.expected.modified);
     assert_eq!(replacement.bytes, ticket.expected.bytes);
     assert!(matches!(
-        pinned(&ticket, Action::Isolate, None),
+        Pinned::new(&ticket, Action::Isolate),
         Err(Error::Conflict)
     ));
     assert_eq!(fs::read(&original)?, b"impostor");
