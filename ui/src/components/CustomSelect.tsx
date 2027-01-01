@@ -16,18 +16,22 @@ export function CustomSelect({ label, value, options, onChange }: Props) {
     ref.current.open = false
     ref.current.querySelector("summary")?.focus()
   }
-
-  return <details ref={ref} className="relative" onKeyDown={e => {
-    if (e.key === "Escape") close()
+  return <details ref={ref} onKeyDown={e => {
+    if (e.key === "Escape") { e.preventDefault(); close(); return }
+    if (!["ArrowDown","ArrowUp","Home","End"].includes(e.key)) return
+    e.preventDefault()
+    const el = e.currentTarget
+    const buttons = [...el.querySelectorAll("button")]
+    const i = buttons.findIndex(b => b === document.activeElement)
+    el.open = true
+    const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length-1 :
+      i < 0 ? options.indexOf(value) : (i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length
+    buttons[next]?.focus()
   }} onBlur={e => {
     if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
   }}>
-    <summary className="action list-none border border-slate-200">{label} · {value}<ChevronDown size={16} /></summary>
-    <div className="absolute right-0 z-10 mt-1 grid min-w-full rounded-xl bg-white p-1 shadow-lg">
-      {options.map(option => <button type="button" key={option} aria-pressed={option === value}
-        className="action justify-between whitespace-nowrap" onClick={() => { onChange(option); close() }}>
-        {option}{option === value && <Check size={16} />}
-      </button>)}
-    </div>
+    <summary>{label} · {value}<ChevronDown /></summary>
+    <div>{options.map(option => <button type="button" key={option} aria-pressed={option === value}
+      onClick={() => { onChange(option); close() }}>{option}{option === value && <Check />}</button>)}</div>
   </details>
 }

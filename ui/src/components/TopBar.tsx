@@ -1,12 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { BookOpen, ShieldCheck } from "lucide-react"
+import { BookOpen, RefreshCw, ShieldCheck, Square } from "lucide-react"
 import { preview } from "../lib/ipc"
 
-export function TopBar({ onNotices }: { onNotices: () => void }) {
-  return <header className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-8 text-sm">
-    <span className="inline-flex items-center gap-2 font-medium text-teal-800">
-      <ShieldCheck size={18} />{preview ? "浏览器预览 · 模拟数据" : "只读模式"}
-    </span>
-    <button className="action" onClick={onNotices}><BookOpen size={16} />开源声明</button>
+interface Props {
+  title: string
+  readOnly: boolean
+  monitor: boolean
+  busy: boolean
+  scan: () => void
+  cancel: () => void
+  onNotices: () => void
+}
+
+export function TopBar({ title, readOnly, monitor, busy, scan, cancel, onNotices }: Props) {
+  return <header>
+    <h1>{title}</h1>
+    <span className="badge mode"><ShieldCheck />{preview && "示例数据 · "}{readOnly ? "只读模式" : "预览模式"}</span>
+    <div className="spacer" />
+    <button className="quiet" onClick={onNotices}><BookOpen />第三方许可</button>
+    <button disabled={!busy} onClick={cancel} title={monitor ? "停止轮询" : "停止等待并忽略本次结果"}><Square />取消</button>
+    <button className="primary" disabled={busy && !monitor} onClick={scan}>
+      <RefreshCw className={busy && !monitor ? "spin" : ""} />{monitor ? busy ? "刷新" : "恢复监控" : busy ? "扫描中" : "重新扫描"}
+    </button>
   </header>
 }
