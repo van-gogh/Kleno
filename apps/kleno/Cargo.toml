@@ -8,11 +8,13 @@ license.workspace = true
 [features]
 default = ["readonly-host"]
 readonly-host = []
-full-write = []
+full-write = ["dep:kleno-plan", "dep:kleno-executor", "kleno-executor/full-write"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 kleno-domain.workspace = true
+kleno-plan = { workspace = true, optional = true }
+kleno-executor = { workspace = true, optional = true }
 kleno-providers.workspace = true
 kleno-win-read.workspace = true
 tauri = "2"

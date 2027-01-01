@@ -7,3 +7,10 @@ license.workspace = true
 
 [dependencies]
 kleno-domain.workspace = true
+sysinfo.workspace = true
+jwalk.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+windows.workspace = true
