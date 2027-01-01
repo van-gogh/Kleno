@@ -28,7 +28,8 @@ dialog.settings > :is(.panel-head,.settings-body,.panel-foot) { width:min(100%,9
 .settings input[type=checkbox] { width:18px; height:18px; accent-color:#a3d2ff }
 .settings [aria-disabled=true] :is(input,summary,button) { color:#b8bfca; opacity:.78 }
 .settings pre { white-space:pre-wrap; font-size:13px }
-.settings .choice>div { width:max-content; max-width:min(340px,50vw); max-height:30vh }
+.settings .choice>div { width:max-content; max-width:min(340px,50vw); max-height:30vh; scroll-padding-block:6px }
+.settings .choice>div>button { scroll-margin-block:4px }
 .settings .panel-foot span { font-size:13px; overflow-wrap:anywhere }
 .settings .panel-foot .primary { min-width:96px }
 .compact .setting { min-height:46px }

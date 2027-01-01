@@ -27,7 +27,7 @@
 .processes button { padding:0; width:100%; justify-content:flex-start }
 .processes button:focus-visible { outline-offset:-2px }
 .processes tbody tr:hover,.processes tr[aria-selected=true] { background:#ffffff10 }
-.processes tbody td:first-child>button { margin-inline-start:-2px; padding-inline-start:2px; width:calc(100% + 2px) }
+.processes tbody td:first-child>button { margin-inline-start:-4px; padding-inline-start:4px; width:calc(100% + 4px) }
 .processes tbody td:first-child>button:enabled:hover { background:transparent }
 .usage { display:flex; align-items:center; justify-content:space-between; width:min(100%,150px); gap:8px; margin-left:auto }
 .usage .bar { width:76px; height:4px }
